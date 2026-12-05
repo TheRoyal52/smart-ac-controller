@@ -1,14 +1,31 @@
 /**
  * lib/utils.ts
- * Pure, side-effect-free helper functions.
- * Safe to import from both server and client components.
+ * Central utility module.
+ *
+ * Includes:
+ *   - cn(): Tailwind class-merge (used by shadcn/ui components)
+ *   - Number formatters for metric display
+ *   - Load-shedding "next to shed" computation
+ *   - Rules validation
+ *   - Pure string/object helpers
+ *
+ * shadcn/ui components import `cn` from "@/lib/utils" — that import is satisfied
+ * by the export below. We use clsx + tailwind-merge which are explicitly installed.
  */
 
+import { type ClassValue, clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
 import type { LineState, RulesPayload } from "@/lib/types";
+
+// ─── Tailwind class-merge ─────────────────────────────────────────────────────
+// Used by shadcn/ui components and our own components via cn(...)
+export function cn(...inputs: ClassValue[]): string {
+  return twMerge(clsx(inputs));
+}
 
 // ─── Number formatting ────────────────────────────────────────────────────────
 
-/** Format watts: "1.2 kW" above 999W, "690 W" below */
+/** Format watts: "1.2 kW" above 999 W, "690 W" below */
 export function formatWatts(w: number): string {
   if (w >= 1000) return `${(w / 1000).toFixed(1)} kW`;
   return `${Math.round(w)} W`;
@@ -41,14 +58,9 @@ export function formatHz(hz: number): string {
 
 // ─── Math helpers ─────────────────────────────────────────────────────────────
 
-/** Clamp a value between min and max */
+/** Clamp a value between min and max (inclusive) */
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
-}
-
-/** Linear interpolation */
-export function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 /** Round to N decimal places */
@@ -57,14 +69,18 @@ export function round(n: number, decimals = 2): number {
   return Math.round(n * factor) / factor;
 }
 
-// ─── Load-shedding logic (client-side, purely informational) ──────────────────
+// ─── Load-shedding "next to shed" badge ───────────────────────────────────────
 
 /**
- * Determine which ON line would be shed next if total watts exceed 85% of cap.
- * Returns the line ID (1–4) or null if no shedding is imminent.
+ * Returns the ID (1–4) of the line that would be shed next if total watts
+ * exceed 85% of the active cap, or null if shedding is not imminent.
  *
- * The ESP32 makes the real shedding decision; this is only for the
- * "Next to shed" amber badge on the dashboard.
+ * Rules:
+ *   - Threshold = 85% of cap (or capInverter when src = "inverter")
+ *   - "Next to shed" = lowest-priority ON line
+ *     (last element in priority array that is currently ON)
+ *
+ * The ESP32 makes the real shedding decision; this is purely informational.
  */
 export function computeNextToShed(
   lines: LineState[],
@@ -73,134 +89,102 @@ export function computeNextToShed(
   src: "grid" | "inverter"
 ): number | null {
   const activeCap = src === "inverter" ? rules.capInverter : rules.cap;
-  const threshold = activeCap * 0.85;
+  if (totalWatts < activeCap * 0.85) return null;
 
-  if (totalWatts < threshold) return null;
-
-  // priority[0] = highest priority (last to shed), priority[3] = lowest (first to shed)
-  // We walk from the end of the priority array to find the first ON line
   const onLineIds = new Set(lines.filter((l) => l.on).map((l) => l.id));
 
+  // Walk from lowest priority to highest, return first match that is ON
   for (let i = rules.priority.length - 1; i >= 0; i--) {
     const lineId = rules.priority[i];
-    if (onLineIds.has(lineId)) {
-      return lineId;
-    }
+    if (onLineIds.has(lineId)) return lineId;
   }
-
   return null;
 }
 
 // ─── Rules validation ─────────────────────────────────────────────────────────
 
-export interface RulesValidationErrors {
-  cap?: string;
-  capInverter?: string;
-  ov?: string;
-  uv?: string;
-  recover?: string;
-  hold?: string;
-  stagger?: string;
-  lineCaps?: string[];
-  quotas?: string[];
-}
-
 /**
  * Validate the rules draft before publishing to the ESP32.
- * Returns an error object; empty object means valid.
+ * Returns a flat string[] of human-readable error messages.
+ * An empty array means the rules are valid.
  */
-export function validateRules(rules: RulesPayload): RulesValidationErrors {
-  const errors: RulesValidationErrors = {};
+export function validateRules(rules: RulesPayload): string[] {
+  const errors: string[] = [];
 
-  if (rules.cap <= 0) errors.cap = "Must be > 0 W";
-  else if (rules.cap > 50000) errors.cap = "Must be ≤ 50 000 W";
+  if (rules.cap <= 0 || rules.cap > 50000)
+    errors.push("Grid cap must be 1–50,000 W");
 
-  if (rules.capInverter <= 0) errors.capInverter = "Must be > 0 W";
-  else if (rules.capInverter > 50000) errors.capInverter = "Must be ≤ 50 000 W";
+  if (rules.capInverter <= 0 || rules.capInverter > 50000)
+    errors.push("Inverter cap must be 1–50,000 W");
 
-  if (rules.ov < 230 || rules.ov > 280) errors.ov = "Must be 230–280 V";
+  if (rules.ov < 230 || rules.ov > 280)
+    errors.push("OV threshold must be 230–280 V");
 
-  if (rules.uv < 150 || rules.uv > 220) errors.uv = "Must be 150–220 V";
+  if (rules.uv < 140 || rules.uv > 220)
+    errors.push("UV threshold must be 140–220 V");
 
-  // recover must be < ov and > uv with at least a 10V margin
-  if (rules.recover >= rules.ov) {
-    errors.recover = `Must be < OV threshold (${rules.ov} V)`;
-  } else if (rules.recover <= rules.uv + 10) {
-    errors.recover = `Must be > UV + 10 V (> ${rules.uv + 10} V)`;
-  }
+  if (rules.recover >= rules.ov)
+    errors.push(`Recovery voltage must be below OV (${rules.ov} V)`);
+  else if (rules.recover <= rules.uv + 5)
+    errors.push(`Recovery voltage must be at least UV + 5 V (> ${rules.uv + 5} V)`);
 
-  // Additional guard: ov > recover > uv
-  if (!(rules.ov > rules.recover && rules.recover > rules.uv)) {
-    if (!errors.ov && !errors.recover && !errors.uv) {
-      errors.recover = "Must satisfy: OV > Recover > UV";
-    }
-  }
+  if (rules.hold < 1 || rules.hold > 300)
+    errors.push("Hold time must be 1–300 s");
 
-  if (rules.hold < 1 || rules.hold > 60) errors.hold = "Must be 1–60 s";
-  if (rules.stagger < 0 || rules.stagger > 30) errors.stagger = "Must be 0–30 s";
+  if (rules.stagger < 0 || rules.stagger > 60)
+    errors.push("Stagger delay must be 0–60 s");
 
-  const lineCapsErrors: string[] = [];
-  rules.lineCaps.forEach((cap, i) => {
-    if (cap < 0) lineCapsErrors[i] = "Must be ≥ 0 W";
-    else if (cap > 50000) lineCapsErrors[i] = "Must be ≤ 50 000 W";
-    else lineCapsErrors[i] = "";
+  rules.lineCaps.forEach((c, i) => {
+    if (c < 0) errors.push(`Line ${i + 1} cap must be ≥ 0 W`);
+    else if (c > 50000) errors.push(`Line ${i + 1} cap must be ≤ 50,000 W`);
   });
-  if (lineCapsErrors.some(Boolean)) errors.lineCaps = lineCapsErrors;
 
-  const quotaErrors: string[] = [];
   rules.quotas.forEach((q, i) => {
-    if (q < 0) quotaErrors[i] = "Must be ≥ 0 kWh";
-    else if (q > 999) quotaErrors[i] = "Must be ≤ 999 kWh";
-    else quotaErrors[i] = "";
+    if (q < 0) errors.push(`Line ${i + 1} quota must be ≥ 0 kWh`);
+    else if (q > 999) errors.push(`Line ${i + 1} quota must be ≤ 999 kWh`);
   });
-  if (quotaErrors.some(Boolean)) errors.quotas = quotaErrors;
 
   return errors;
 }
 
-/** Returns true if a rules validation result has any errors */
-export function hasValidationErrors(errors: RulesValidationErrors): boolean {
-  return Object.values(errors).some((v) =>
-    Array.isArray(v) ? v.some(Boolean) : Boolean(v)
-  );
-}
+// ─── String helpers ───────────────────────────────────────────────────────────
 
-// ─── Line name helpers ────────────────────────────────────────────────────────
-
-/** Sanitise a user-supplied line name: trim + truncate to 16 chars */
+/**
+ * Sanitise a user-supplied line name:
+ * trim whitespace, truncate to 16 chars, fall back to "Line N" if empty.
+ */
 export function sanitiseLineName(name: string, fallbackId: number): string {
   const trimmed = name.trim().slice(0, 16);
   return trimmed || `Line ${fallbackId}`;
 }
 
-// ─── Event ID generation ──────────────────────────────────────────────────────
+// ─── Unique ID generation ─────────────────────────────────────────────────────
 
-/** Generate a unique event ID that is safe to use as a React key */
+/** Generate a unique ID safe for use as React keys */
 export function generateEventId(): string {
   const rand = Math.random().toString(36).slice(2, 9);
   return `${Date.now()}-${rand}`;
 }
 
-// ─── Deep equality (shallow object compare, sufficient for rules) ─────────────
+// ─── Shallow equality (for rules comparison) ──────────────────────────────────
 
-/** Shallow-compare two objects for equality (works for flat rules objects) */
+/**
+ * Shallow-compare two flat objects (handles arrays as values).
+ * Sufficient for comparing RulesPayload objects.
+ */
 export function shallowEqual<T extends Record<string, unknown>>(
   a: T,
   b: T
 ): boolean {
   if (a === b) return true;
   const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
-  if (keysA.length !== keysB.length) return false;
-  for (const key of keysA) {
+  if (keysA.length !== Object.keys(b).length) return false;
+  return keysA.every((key) => {
     const va = a[key];
     const vb = b[key];
     if (Array.isArray(va) && Array.isArray(vb)) {
-      if (va.length !== vb.length) return false;
-      if (va.some((x, i) => x !== vb[i])) return false;
-    } else if (va !== vb) {
-      return false;
+      return va.length === vb.length && va.every((x, i) => x === vb[i]);
     }
-  }
-  return true;
+    return va === vb;
+  });
 }

@@ -16,6 +16,8 @@
 import { create } from "zustand";
 import type { MqttClient } from "mqtt";
 import { get as idbGet, set as idbSet } from "idb-keyval";
+import { toast } from "sonner";
+import { playAlertTone } from "@/lib/sound";
 import type {
   TelemetryPayload,
   LineState,
@@ -26,6 +28,9 @@ import type {
   DeviceStatus,
   HistoryPoint,
   AppEvent,
+  TouConfig,
+  AnomalyRecord,
+  LanFallbackConfig,
 } from "@/lib/types";
 import { generateEventId, sanitiseLineName } from "@/lib/utils";
 
@@ -46,20 +51,44 @@ const DEFAULT_RULES: RulesPayload = {
   recover:     240,
   hold:        10,
   stagger:     3,
-  priority:    [1, 2, 3, 4],
-  lineCaps:    [0, 0, 0, 0],
-  quotas:      [0, 0, 0, 0],
+  priority:    [1, 2],
+  lineCaps:    [0, 0],
+  quotas:      [0, 0],
 };
 
 function makeDefaultLines(): LineState[] {
-  return ([1, 2, 3, 4] as const).map((id) => ({
-    id,
-    name:    `Line ${id}`,
-    on:      false,
-    pending: false,
-    reason:  "manual" as LineReason,
-  }));
+  return [
+    {
+      id: 1,
+      name: "Line 1",
+      on: false,
+      pending: false,
+      reason: "manual" as LineReason,
+    },
+    {
+      id: 2,
+      name: "Line 2",
+      on: false,
+      pending: false,
+      reason: "manual" as LineReason,
+    },
+  ];
 }
+
+const DEFAULT_TOU: TouConfig = {
+  enabled: true,
+  peakStart: "18:00",
+  peakEnd: "22:00",
+  peakRate: 11.5,
+  offPeakRate: 6.0,
+  autoShedNormalInPeak: false,
+};
+
+const DEFAULT_LAN: LanFallbackConfig = {
+  enabled: false,
+  lanUrl: "ws://esp32_01.local:81",
+  isUsingLan: false,
+};
 
 // ─── Store interface ──────────────────────────────────────────────────────────
 
@@ -67,6 +96,17 @@ export interface AppStore {
   // ── MQTT client (set once by MqttProvider, never recreated on nav) ──────────
   mqttClient: MqttClient | null;
   setMqttClient: (client: MqttClient | null) => void;
+
+  // ── Navigation & Views ─────────────────────────────────────────────────────
+  activeTab: string;
+  setActiveTab: (tab: string) => void;
+  selectedLineTab: number; // 0 = Combined/All, 1 = Line 1, 2 = Line 2
+  setSelectedLineTab: (tab: number) => void;
+
+  // ── Theme (Dark / Light) ──────────────────────────────────────────────────
+  theme: "dark" | "light";
+  setTheme: (theme: "dark" | "light") => void;
+  toggleTheme: () => void;
 
   // ── Connection / device status ────────────────────────────────────────────
   connectionStatus: ConnectionStatus;
@@ -132,6 +172,26 @@ export interface AppStore {
   /** Mark every event as read (for the notification bell) */
   markAllEventsRead: () => void;
 
+  /** Set which line is Priority (first in list) and which is Normal (sheds first) */
+  setPriorityLine: (priorityId: 1 | 2) => void;
+
+  // ── Time-of-Use (ToU) Scheduling ──────────────────────────────────────────
+  touConfig: TouConfig;
+  setTouConfig: (cfg: Partial<TouConfig>) => void;
+
+  // ── Appliance Health & Anomaly Flags ──────────────────────────────────────
+  anomalies: AnomalyRecord[];
+  addAnomaly: (a: Omit<AnomalyRecord, "id">) => void;
+  clearAnomalies: () => void;
+
+  // ── Local LAN Fallback ────────────────────────────────────────────────────
+  lanConfig: LanFallbackConfig;
+  setLanConfig: (cfg: Partial<LanFallbackConfig>) => void;
+
+  // ── Sound Alarms ──────────────────────────────────────────────────────────
+  soundMuted: boolean;
+  toggleSoundMuted: () => void;
+
   // ── History ────────────────────────────────────────────────────────────────
   history: HistoryPoint[];
 
@@ -156,6 +216,28 @@ export interface AppStore {
 // ─── Store ────────────────────────────────────────────────────────────────────
 
 export const useAppStore = create<AppStore>((set, get) => ({
+  // ── Navigation & Line selection ───────────────────────────────────────────
+  activeTab: "/dashboard",
+  setActiveTab: (activeTab) => set({ activeTab }),
+  selectedLineTab: 0,
+  setSelectedLineTab: (selectedLineTab) => set({ selectedLineTab }),
+
+  // ── Theme (Dark / Light) ──────────────────────────────────────────────────
+  theme: "dark",
+  setTheme: (theme) => {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("ac-ctrl:theme", theme);
+        document.documentElement.classList.toggle("dark", theme === "dark");
+      } catch {}
+    }
+    set({ theme });
+  },
+  toggleTheme: () => {
+    const nextTheme = get().theme === "dark" ? "light" : "dark";
+    get().setTheme(nextTheme);
+  },
+
   // ── MQTT ──────────────────────────────────────────────────────────────────
   mqttClient: null,
   setMqttClient: (client) => set({ mqttClient: client }),
@@ -169,7 +251,21 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   // ── Telemetry ─────────────────────────────────────────────────────────────
   telemetry: null,
-  setTelemetry: (telemetry) => set({ telemetry }),
+  setTelemetry: (telemetry) =>
+    set((state) => {
+      const updatedLines = state.lines.map((l) => {
+        const pzemMetric = telemetry.lines?.find((m) => m.id === l.id);
+        if (pzemMetric) {
+          return {
+            ...l,
+            watts: pzemMetric.w,
+            metrics: pzemMetric,
+          };
+        }
+        return l;
+      });
+      return { telemetry, lines: updatedLines };
+    }),
 
   // ── Lines ─────────────────────────────────────────────────────────────────
   lines: makeDefaultLines(),
@@ -190,27 +286,49 @@ export const useAppStore = create<AppStore>((set, get) => ({
     })),
 
   setLineName: (id, rawName) => {
-    const name = sanitiseLineName(rawName, id);
+    // Store the raw value while the user is typing.
+    // saveLineNames() will sanitise via sanitiseLineName before persisting.
     set((state) => ({
-      lines: state.lines.map((l) => (l.id === id ? { ...l, name } : l)),
+      lines: state.lines.map((l) => (l.id === id ? { ...l, name: rawName } : l)),
     }));
-    // Persist immediately after the synchronous state update
-    get().saveLineNames();
+    // Debounce: persist only valid lengths (≤ 16 chars) to avoid thrashing storage
+    if (rawName.length <= 16) get().saveLineNames();
   },
 
   loadLineNames: () => {
     if (typeof window === "undefined") return;
-    const deviceId = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp01";
+    // Restore Theme
+    try {
+      const savedTheme = localStorage.getItem("ac-ctrl:theme") as "dark" | "light" | null;
+      if (savedTheme) {
+        set({ theme: savedTheme });
+        document.documentElement.classList.toggle("dark", savedTheme === "dark");
+      }
+    } catch {}
+
+    const deviceId = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp32_01";
     try {
       const raw = localStorage.getItem(`names:${deviceId}`);
       if (!raw) return;
       const names = JSON.parse(raw) as Record<string, string>;
-      set((state) => ({
-        lines: state.lines.map((l) => ({
+      let needsResave = false;
+      const updatedLines = get().lines.map((l) => {
+        let loaded = sanitiseLineName(names[String(l.id)] ?? "", l.id);
+        // Clean legacy strings if "(Priority)" or "(Normal)" were saved in name
+        const cleaned = loaded.replace(/\s*\((?:Priority|Normal)\)/gi, "").trim();
+        if (cleaned !== loaded) {
+          needsResave = true;
+          loaded = cleaned || `Line ${l.id}`;
+        }
+        return {
           ...l,
-          name: sanitiseLineName(names[String(l.id)] ?? "", l.id),
-        })),
-      }));
+          name: loaded,
+        };
+      });
+      set({ lines: updatedLines });
+      if (needsResave) {
+        get().saveLineNames();
+      }
     } catch {
       console.warn("[Store] Failed to load line names from localStorage");
     }
@@ -218,7 +336,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   saveLineNames: () => {
     if (typeof window === "undefined") return;
-    const deviceId = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp01";
+    const deviceId = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp32_01";
     const names: Record<string, string> = {};
     get().lines.forEach((l) => { names[String(l.id)] = l.name; });
     try {
@@ -230,7 +348,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   resetLineNames: () => {
     if (typeof window === "undefined") return;
-    const deviceId = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp01";
+    const deviceId = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp32_01";
     try { localStorage.removeItem(`names:${deviceId}`); } catch { /* noop */ }
     set((state) => ({
       lines: state.lines.map((l) => ({ ...l, name: `Line ${l.id}` })),
@@ -244,6 +362,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setRulesDraft: (patch) =>
     set((state) => ({ rulesDraft: { ...state.rulesDraft, ...patch } })),
 
+  setPriorityLine: (priorityId: 1 | 2) => {
+    const normalId = priorityId === 1 ? 2 : 1;
+    set((state) => ({
+      rulesDraft: {
+        ...state.rulesDraft,
+        priority: [priorityId, normalId],
+      },
+    }));
+  },
+
   setRulesApplied: (rules) =>
     // When device echoes applied config, sync draft to reflect actual device state
     set({ rulesApplied: rules, rulesDraft: { ...rules } }),
@@ -253,24 +381,99 @@ export const useAppStore = create<AppStore>((set, get) => ({
       rulesDraft: state.rulesApplied ? { ...state.rulesApplied } : { ...DEFAULT_RULES },
     })),
 
+  // ── Time-of-Use (ToU) Scheduling ──────────────────────────────────────────
+  touConfig: { ...DEFAULT_TOU },
+  setTouConfig: (cfg) =>
+    set((state) => {
+      const updated = { ...state.touConfig, ...cfg };
+      if (typeof window !== "undefined") {
+        try { localStorage.setItem("ac-ctrl:tou-config", JSON.stringify(updated)); } catch {}
+      }
+      return { touConfig: updated };
+    }),
+
+  // ── Appliance Health & Anomaly Signatures ─────────────────────────────────
+  anomalies: [],
+  addAnomaly: (a) =>
+    set((state) => ({
+      anomalies: [
+        { id: generateEventId(), ...a },
+        ...state.anomalies,
+      ].slice(0, 50),
+    })),
+  clearAnomalies: () => set({ anomalies: [] }),
+
+  // ── Local LAN Fallback ────────────────────────────────────────────────────
+  lanConfig: { ...DEFAULT_LAN },
+  setLanConfig: (cfg) =>
+    set((state) => {
+      const updated = { ...state.lanConfig, ...cfg };
+      if (typeof window !== "undefined") {
+        try { localStorage.setItem("ac-ctrl:lan-config", JSON.stringify(updated)); } catch {}
+      }
+      return { lanConfig: updated };
+    }),
+
+  // ── Multi-Channel Sound Alarms ────────────────────────────────────────────
+  soundMuted: false,
+  toggleSoundMuted: () =>
+    set((state) => {
+      const next = !state.soundMuted;
+      if (typeof window !== "undefined") {
+        try { localStorage.setItem("ac-ctrl:sound-muted", String(next)); } catch {}
+      }
+      return { soundMuted: next };
+    }),
+
   // ── Events ────────────────────────────────────────────────────────────────
   events:      [],
   unreadCount: 0,
 
-  addEvent: (e) =>
+  addEvent: (e) => {
+    // Audio alarm tone
+    playAlertTone(e.sev);
+
+    // Show in-app toast notification
+    if (typeof window !== "undefined") {
+      if (e.sev === "CRITICAL") toast.error(e.msg);
+      else if (e.sev === "WARNING") toast.warning(e.msg);
+      else toast.info(e.msg);
+
+      // Fire system browser Notification for WARNING / CRITICAL if granted
+      if (
+        (e.sev === "WARNING" || e.sev === "CRITICAL") &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          new Notification(
+            `${e.sev === "CRITICAL" ? "CRITICAL ALERT" : "WARNING"}: AC Load Panel`,
+            {
+              body: e.msg,
+              icon: "/icons/icon-192.png",
+              badge: "/icons/icon-192.png",
+            }
+          );
+        } catch {
+          // Ignore notification errors in unsupported/restricted contexts
+        }
+      }
+    }
+
     set((state) => {
       const event: AppEvent = {
-        id:    generateEventId(),
-        sev:   e.sev,
-        msg:   e.msg,
-        ts:    e.ts,
-        read:  false,
+        id:   generateEventId(),
+        sev:  e.sev,
+        msg:  e.msg,
+        ts:   e.ts,
+        read: false,
       };
       return {
         events:      [event, ...state.events].slice(0, MAX_EVENTS),
         unreadCount: state.unreadCount + 1,
       };
-    }),
+    });
+  },
 
   markAllEventsRead: () =>
     set((state) => ({

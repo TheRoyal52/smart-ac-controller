@@ -1,0 +1,13 @@
+{
+  "name": "smart-ac-simulator",
+  "version": "1.0.0",
+  "description": "ESP32 device simulator for the Smart AC Load Controller",
+  "type": "module",
+  "scripts": {
+    "start": "node sim.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^16.0.0",
+    "mqtt": "^5.0.0"
+  }
+}

@@ -2,46 +2,34 @@
 /**
  * simulator/sim.mjs
  * ─────────────────────────────────────────────────────────────────────────────
- * ESP32 device simulator for the Smart AC Load Controller PWA.
+ * ESP32 device simulator for the Smart AC Load Controller PWA (2-Line Model).
  *
  * This script mimics the MQTT contract of the real ESP32 firmware:
  *   • Publishes telemetry every 1 second with realistic noise
- *   • Maintains 4 relay states (all ON by default)
+ *   • Maintains 2 physical relay states (Line 1 Priority, Line 2 Normal)
  *   • Responds to line cmd within ~150 ms (retained state topic)
  *   • Responds to panic cmd (turns all off)
  *   • Accepts config/rules and echoes config/applied within ~200 ms
- *   • Implements simple load shedding (if total W > cap, shed lowest-priority)
+ *   • Implements dynamic load shedding based on configured priority ranking
  *   • Sets Last Will to "offline" (retained) and publishes "online" on connect
  *   • Publishes events on shedding and voltage trips
  *
- * HOW TO RUN
- * ──────────
- *   # 1. Install dependencies (one time)
- *   cd simulator
- *   npm init -y && npm install mqtt dotenv
- *
- *   # OR, install at the project root (already in devDependencies after Stage 1)
- *   # The simulator reuses the project root's node_modules if they exist.
- *
- *   # 2. Copy ../.env.example to ../.env.local and fill in your broker details.
- *
- *   # 3. Start the simulator
- *   node simulator/sim.mjs
- *
- * INTERACTIVE COMMANDS (type in the terminal while the simulator is running)
- * ──────────────────────────────────────────────────────────────────────────
+ * INTERACTIVE COMMANDS
+ * ────────────────────
  *   v   → Surge voltage to 260 V for 3 seconds (triggers OV trip)
- *   h   → Toggle heavy load (+1500 W on Line 1)
+ *   h   → Toggle heavy load (+1200 W)
+ *   a   → Trigger appliance anomaly spike (+850 W)
  *   g   → Toggle source between "grid" and "inverter"
- *   1/2/3/4 → Toggle relay for that line (manual)
+ *   1/2 → Toggle relay for Line 1 or Line 2 (manual)
  *   q   → Graceful shutdown
  */
 
-import { createRequire } from "module";
-import { existsSync }    from "fs";
+import { createRequire }    from "module";
+import { existsSync, readFileSync } from "fs";
 import { createInterface } from "readline";
-import { fileURLToPath }  from "url";
-import path               from "path";
+import { fileURLToPath }   from "url";
+import path                from "path";
+import mqtt                from "mqtt";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require   = createRequire(import.meta.url);
@@ -51,12 +39,11 @@ const rootDir = path.resolve(__dirname, "..");
 
 function loadEnv(filePath) {
   if (!existsSync(filePath)) return;
-  // Use dotenv if available
   try {
-    const dotenv = require("dotenv");
+    const dotenvPath = path.join(rootDir, "node_modules", "dotenv");
+    const dotenv = existsSync(dotenvPath) ? require(dotenvPath) : require("dotenv");
     dotenv.config({ path: filePath, override: true });
   } catch {
-    // dotenv not installed — parse manually (basic key=value)
     const fs   = require("fs");
     const text = fs.readFileSync(filePath, "utf8");
     for (const line of text.split("\n")) {
@@ -71,7 +58,6 @@ function loadEnv(filePath) {
   }
 }
 
-// Load in order: .env first, then .env.local overrides
 loadEnv(path.join(rootDir, ".env"));
 loadEnv(path.join(rootDir, ".env.local"));
 
@@ -79,7 +65,7 @@ loadEnv(path.join(rootDir, ".env.local"));
 const BROKER_URL = process.env.NEXT_PUBLIC_MQTT_URL;
 const USERNAME   = process.env.NEXT_PUBLIC_MQTT_USER ?? "";
 const PASSWORD   = process.env.NEXT_PUBLIC_MQTT_PASS ?? "";
-const DEVICE_ID  = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp01";
+const DEVICE_ID  = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp32_01";
 
 if (!BROKER_URL) {
   console.error(
@@ -89,45 +75,29 @@ if (!BROKER_URL) {
   process.exit(1);
 }
 
-// ─── Load mqtt ────────────────────────────────────────────────────────────────
-let mqtt;
-try {
-  mqtt = require("mqtt");
-} catch {
-  console.error(
-    "\n[Sim] ERROR: mqtt package not found.\n" +
-    "  Run: npm install mqtt\n"
-  );
-  process.exit(1);
-}
-
 // ─── Topic helpers ────────────────────────────────────────────────────────────
 const t = {
-  telemetry:   `panel/${DEVICE_ID}/telemetry`,
-  lineState:   (n) => `panel/${DEVICE_ID}/line/${n}/state`,
-  lineCmd:     (n) => `panel/${DEVICE_ID}/line/${n}/cmd`,
-  rulesCmd:    `panel/${DEVICE_ID}/config/rules`,
+  telemetry:    `panel/${DEVICE_ID}/telemetry`,
+  lineState:    (n) => `panel/${DEVICE_ID}/line/${n}/state`,
+  lineCmd:      (n) => `panel/${DEVICE_ID}/line/${n}/cmd`,
+  rulesCmd:     `panel/${DEVICE_ID}/config/rules`,
   rulesApplied: `panel/${DEVICE_ID}/config/applied`,
-  status:      `panel/${DEVICE_ID}/status`,
-  event:       `panel/${DEVICE_ID}/event`,
-  panicCmd:    `panel/${DEVICE_ID}/cmd/panic`,
+  status:       `panel/${DEVICE_ID}/status`,
+  event:        `panel/${DEVICE_ID}/event`,
+  panicCmd:     `panel/${DEVICE_ID}/cmd/panic`,
 };
 
-// ─── Simulation state ─────────────────────────────────────────────────────────
-/**
- * Nominal wattage per line (when ON, before noise).
- * Line index 0 = Line 1, etc.
- */
-const LINE_BASE_WATTS  = [500, 400, 300, 200];
-const LINE_NOISE_SIGMA = [20,  15,  10,   8];
+// ─── Simulation state (2 Lines) ──────────────────────────────────────────────
+const LINE_BASE_WATTS  = [900, 650];
+const LINE_NOISE_SIGMA = [25,  20];
 
-let relays      = [true, true, true, true]; // true = ON
-let heavyLoad   = false;                    // +1500 W on Line 1
-let source      = "grid";                  // "grid" | "inverter"
-let kwhAccum    = 0;
+let relays      = [true, true]; // true = ON
+let heavyLoad   = false;        // +1200 W
+let anomalyLoad = 0;            // Transient wattage spike
+let source      = "grid";       // "grid" | "inverter"
+let kwhAccum    = 0.42;
 let lastTickMs  = Date.now();
 
-/** When non-null, voltage is surging until this timestamp */
 let surgingUntilMs = 0;
 
 let rules = {
@@ -138,13 +108,12 @@ let rules = {
   recover:     240,
   hold:        10,
   stagger:     3,
-  priority:    [1, 2, 3, 4],
-  lineCaps:    [0, 0, 0, 0],
-  quotas:      [0, 0, 0, 0],
+  priority:    [1, 2],
+  lineCaps:    [0, 0],
+  quotas:      [0, 0],
 };
 
 // ─── Math helpers ─────────────────────────────────────────────────────────────
-/** Box-Muller normal distribution sample */
 function gaussNoise(sigma) {
   const u1 = 1 - Math.random();
   const u2 = Math.random();
@@ -160,7 +129,7 @@ function round(n, decimals = 2) {
 function computeLineWatts() {
   return LINE_BASE_WATTS.map((base, i) =>
     relays[i]
-      ? Math.max(0, base + gaussNoise(LINE_NOISE_SIGMA[i]) + (i === 0 && heavyLoad ? 1500 : 0))
+      ? Math.max(0, base + gaussNoise(LINE_NOISE_SIGMA[i]) + (i === 0 && heavyLoad ? 1200 : 0) + (i === 1 ? anomalyLoad : 0))
       : 0
   );
 }
@@ -170,7 +139,7 @@ function computeTotalWatts(lineWatts) {
 }
 
 // ─── MQTT client ─────────────────────────────────────────────────────────────
-console.log(`[Sim] Connecting to ${BROKER_URL} as device "${DEVICE_ID}"…`);
+console.log(`[Sim] Connecting to ${BROKER_URL} as device "${DEVICE_ID}" (2-Line Model)…`);
 
 const client = mqtt.connect(BROKER_URL, {
   username:        USERNAME || undefined,
@@ -178,7 +147,6 @@ const client = mqtt.connect(BROKER_URL, {
   reconnectPeriod: 3000,
   connectTimeout:  15000,
   will: {
-    // Last Will — published by broker if we disconnect ungracefully
     topic:   t.status,
     payload: JSON.stringify("offline"),
     qos:     1,
@@ -186,14 +154,13 @@ const client = mqtt.connect(BROKER_URL, {
   },
 });
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 function publish(topic, payload, options = {}) {
   const raw = typeof payload === "string" ? payload : JSON.stringify(payload);
   client.publish(topic, raw, { qos: 1, ...options });
 }
 
 function publishLineState(lineIndex, reason = "manual") {
-  const n = lineIndex + 1; // 1-based
+  const n = lineIndex + 1;
   publish(t.lineState(n), { on: relays[lineIndex], reason }, { retain: true });
 }
 
@@ -215,18 +182,18 @@ function checkLoadShedding(lineWatts) {
   const totalW = computeTotalWatts(lineWatts);
   if (totalW <= cap) return;
 
-  // Find lowest-priority ON line (last in priority array that is currently ON)
-  const priorityOrder = [...rules.priority]; // [highest_priority, ..., lowest_priority]
+  // Shed lowest priority line that is currently ON
+  const priorityOrder = [...rules.priority];
   for (let p = priorityOrder.length - 1; p >= 0; p--) {
-    const lineId    = priorityOrder[p]; // 1-based
+    const lineId    = priorityOrder[p];
     const lineIndex = lineId - 1;
     if (relays[lineIndex]) {
       console.log(
-        `[Sim] Load shed: total=${Math.round(totalW)}W > cap=${cap}W. ` +
-        `Turning off Line ${lineId} (priority pos ${p}).`
+        `[Sim] Load shed triggered: total=${Math.round(totalW)}W > cap=${cap}W. ` +
+        `Isolating Line ${lineId} (Normal priority pos ${p}).`
       );
       shedLine(lineIndex, "overload");
-      return; // shed one line per tick; recheck next tick
+      return;
     }
   }
 }
@@ -234,7 +201,6 @@ function checkLoadShedding(lineWatts) {
 // ─── Voltage trip logic ────────────────────────────────────────────────────────
 function checkVoltageTripAndRecover(v) {
   if (v > rules.ov) {
-    // Turn off all lines that are ON
     let tripped = false;
     relays.forEach((on, i) => {
       if (on) { relays[i] = false; publishLineState(i, "voltage"); tripped = true; }
@@ -251,8 +217,6 @@ function checkVoltageTripAndRecover(v) {
       publishEvent("CRITICAL", `Undervoltage trip: ${v.toFixed(1)} V < UV ${rules.uv} V`);
     }
   }
-  // Note: auto-recovery after hold time is not simulated for simplicity.
-  // The real ESP32 handles this internally.
 }
 
 // ─── Telemetry ticker ─────────────────────────────────────────────────────────
@@ -263,28 +227,27 @@ function tick() {
   const dtSec = (nowMs - lastTickMs) / 1000;
   lastTickMs  = nowMs;
 
-  // Voltage with noise (or surge)
   let v;
   if (nowMs < surgingUntilMs) {
-    v = 260 + gaussNoise(0.5); // OV surge
+    v = 262 + gaussNoise(0.5);
   } else {
-    v = 231.5 + gaussNoise(1.5);
+    v = 231.5 + gaussNoise(1.2);
   }
   v = round(v, 1);
 
-  // Per-line watts (with noise)
   const lineWatts = computeLineWatts();
   const totalW    = computeTotalWatts(lineWatts);
 
-  // kWh accumulation
   kwhAccum += (totalW * dtSec) / 3_600_000;
 
-  // Derived electrical values
-  const pf  = round(0.93 + Math.random() * 0.06, 2); // 0.93–0.99
+  const pf  = round(0.95 + Math.random() * 0.03, 2);
   const va  = round(totalW / Math.max(pf, 0.01), 1);
   const varV = round(Math.sqrt(Math.max(0, va * va - totalW * totalW)), 1);
   const i   = round(totalW / Math.max(v, 1), 2);
-  const hz  = round(50 + gaussNoise(0.05), 1);
+  const hz  = round(50 + gaussNoise(0.04), 1);
+
+  const line1Kwh = round(kwhAccum * 0.58, 4);
+  const line2Kwh = round(kwhAccum * 0.42, 4);
 
   const payload = {
     v,
@@ -296,14 +259,55 @@ function tick() {
     var: varV,
     kwh: round(kwhAccum, 4),
     src: source,
+    lines: [
+      {
+        id: 1,
+        v,
+        i:   round(lineWatts[0] / Math.max(v, 1), 2),
+        w:   round(lineWatts[0], 1),
+        hz,
+        pf:  round(Math.min(0.99, pf + 0.01), 2),
+        va:  round(lineWatts[0] / Math.max(pf, 0.01), 1),
+        var: round(Math.sqrt(Math.max(0, (lineWatts[0] / pf) ** 2 - lineWatts[0] ** 2)), 1),
+        kwh: line1Kwh,
+      },
+      {
+        id: 2,
+        v:   round(v - 0.2, 1),
+        i:   round(lineWatts[1] / Math.max(v, 1), 2),
+        w:   round(lineWatts[1], 1),
+        hz,
+        pf:  round(Math.max(0.85, pf - 0.02), 2),
+        va:  round(lineWatts[1] / Math.max(pf, 0.01), 1),
+        var: round(Math.sqrt(Math.max(0, (lineWatts[1] / pf) ** 2 - lineWatts[1] ** 2)), 1),
+        kwh: line2Kwh,
+      },
+    ],
   };
 
   publish(t.telemetry, payload);
 
-  // Check voltage trip (before load shedding)
-  checkVoltageTripAndRecover(v);
+  // Overload checks per-line
+  if (rules.lineCaps[0] > 0 && lineWatts[0] > rules.lineCaps[0] && relays[0]) {
+    console.log(`[Sim] Line 1 Overload trip: ${Math.round(lineWatts[0])}W > ${rules.lineCaps[0]}W`);
+    shedLine(0, "overload");
+  }
+  if (rules.lineCaps[1] > 0 && lineWatts[1] > rules.lineCaps[1] && relays[1]) {
+    console.log(`[Sim] Line 2 Overload trip: ${Math.round(lineWatts[1])}W > ${rules.lineCaps[1]}W`);
+    shedLine(1, "overload");
+  }
 
-  // Check load shedding
+  // Energy limit checks per-line
+  if (rules.quotas[0] > 0 && line1Kwh >= rules.quotas[0] && relays[0]) {
+    console.log(`[Sim] Line 1 Energy limit trip: ${line1Kwh}kWh >= ${rules.quotas[0]}kWh`);
+    shedLine(0, "quota");
+  }
+  if (rules.quotas[1] > 0 && line2Kwh >= rules.quotas[1] && relays[1]) {
+    console.log(`[Sim] Line 2 Energy limit trip: ${line2Kwh}kWh >= ${rules.quotas[1]}kWh`);
+    shedLine(1, "quota");
+  }
+
+  checkVoltageTripAndRecover(v);
   checkLoadShedding(lineWatts);
 }
 
@@ -311,23 +315,20 @@ function tick() {
 client.on("connect", () => {
   console.log(`[Sim] Connected to broker. Device ID: "${DEVICE_ID}"`);
 
-  // Announce online status (retained)
   publish(t.status, "online", { retain: true });
   console.log(`[Sim] Status published: online`);
 
-  // Publish initial retained state for all 4 lines
-  for (let i = 0; i < 4; i++) publishLineState(i, "manual");
-  console.log("[Sim] Initial line states published (all ON)");
+  // Publish initial retained state for 2 lines
+  for (let i = 0; i < relays.length; i++) publishLineState(i, "manual");
+  console.log("[Sim] Initial 2-line states published (Line 1 Priority, Line 2 Normal)");
 
-  // Publish initial applied rules
   publish(t.rulesApplied, rules, { retain: true });
-  console.log("[Sim] Initial config/applied published");
+  console.log("[Sim] Initial config/applied published (priority: [1, 2])");
 
-  // Start telemetry ticker
   if (tickInterval) clearInterval(tickInterval);
   tickInterval = setInterval(tick, 1000);
-  console.log("[Sim] Telemetry ticker started (1 Hz)");
-  console.log("[Sim] Commands: [v]=voltage surge, [h]=heavy load, [g]=grid/inverter, [1-4]=toggle line, [q]=quit");
+  console.log("[Sim] Telemetry ticker active (1 Hz)");
+  console.log("[Sim] Commands: [v]=voltage surge, [h]=heavy load, [a]=anomaly spike, [g]=grid/inverter, [1,2]=toggle line, [q]=quit");
 });
 
 client.on("reconnect", () => console.log("[Sim] Reconnecting…"));
@@ -342,17 +343,15 @@ client.on("message", (topic, payload) => {
     return;
   }
 
-  // ── Line command: panel/{id}/line/{n}/cmd ────────────────────────────────
+  // Line command: panel/{id}/line/{n}/cmd
   const lineMatch = topic.match(/^panel\/[^/]+\/line\/(\d+)\/cmd$/);
   if (lineMatch) {
     const lineId    = parseInt(lineMatch[1], 10);
     const lineIndex = lineId - 1;
-    if (lineIndex < 0 || lineIndex > 3) return;
+    if (lineIndex < 0 || lineIndex >= relays.length) return;
     if (typeof parsed.on !== "boolean") return;
 
     console.log(`[Sim] CMD → Line ${lineId}: ${parsed.on ? "ON" : "OFF"}`);
-
-    // Simulate ESP32 processing delay (~150 ms)
     setTimeout(() => {
       relays[lineIndex] = parsed.on;
       publishLineState(lineIndex, "manual");
@@ -361,29 +360,26 @@ client.on("message", (topic, payload) => {
     return;
   }
 
-  // ── Panic command: panel/{id}/cmd/panic ───────────────────────────────────
+  // Panic command: panel/{id}/cmd/panic
   if (topic === t.panicCmd) {
     if (parsed.all !== "off") return;
-    console.log("[Sim] PANIC command received — turning all lines OFF");
-    for (let i = 0; i < 4; i++) {
+    console.log("[Sim] PANIC command received — cutting all lines OFF");
+    for (let i = 0; i < relays.length; i++) {
       relays[i] = false;
-      // Stagger panic confirmations slightly for realism
       setTimeout(() => publishLineState(i, "panic"), i * 50);
     }
-    publishEvent("CRITICAL", "Panic cutoff: all lines disabled by operator");
+    publishEvent("CRITICAL", "Panic cutoff: all lines isolated simultaneously");
     return;
   }
 
-  // ── Rules command: panel/{id}/config/rules ────────────────────────────────
+  // Rules command: panel/{id}/config/rules
   if (topic === t.rulesCmd) {
-    console.log("[Sim] Config/rules received — validating and applying…");
-    // Basic validation (mirrors Zod schema)
+    console.log("[Sim] Config/rules received — validating & applying…");
     if (
       typeof parsed.cap !== "number"    ||
       typeof parsed.ov  !== "number"    ||
       typeof parsed.uv  !== "number"    ||
-      !Array.isArray(parsed.priority)   ||
-      parsed.priority.length !== 4
+      !Array.isArray(parsed.priority)
     ) {
       console.warn("[Sim] Invalid config/rules payload — ignoring");
       return;
@@ -391,13 +387,12 @@ client.on("message", (topic, payload) => {
     setTimeout(() => {
       rules = { ...rules, ...parsed };
       publish(t.rulesApplied, rules, { retain: true });
-      console.log(`[Sim] Config/applied echoed. cap=${rules.cap}W, ov=${rules.ov}V, uv=${rules.uv}V`);
+      console.log(`[Sim] Config/applied echoed. cap=${rules.cap}W, priority=[${rules.priority.join(", ")}]`);
     }, 200);
     return;
   }
 });
 
-// Subscribe to all commands for this device
 client.on("connect", () => {
   client.subscribe(`panel/${DEVICE_ID}/line/+/cmd`,    { qos: 1 });
   client.subscribe(`panel/${DEVICE_ID}/cmd/panic`,     { qos: 1 });
@@ -411,26 +406,35 @@ rl.on("line", (line) => {
   const cmd = line.trim().toLowerCase();
 
   if (cmd === "v") {
-    // 3-second voltage surge to 260 V (triggers OV trip)
     surgingUntilMs = Date.now() + 3000;
-    console.log("[Sim] ⚡ Voltage surge started (260 V for 3 s)");
-    publishEvent("WARNING", "Manual voltage surge triggered (260 V)");
+    console.log("[Sim] ⚡ Voltage surge started (262 V for 3 s)");
+    publishEvent("WARNING", "Manual voltage surge triggered (262 V)");
     return;
   }
 
   if (cmd === "h") {
     heavyLoad = !heavyLoad;
-    console.log(`[Sim] Heavy load ${heavyLoad ? "ADDED (+1500 W on Line 1)" : "REMOVED"}`);
+    console.log(`[Sim] Heavy load ${heavyLoad ? "ACTIVE (+1200 W on Line 1)" : "REMOVED"}`);
+    return;
+  }
+
+  if (cmd === "a") {
+    anomalyLoad = 850;
+    console.log("[Sim] ⚠️ Appliance Anomaly Spike simulated (+850 W on Line 2)");
+    setTimeout(() => {
+      anomalyLoad = 0;
+      console.log("[Sim] Anomaly spike settled back to normal baseline.");
+    }, 4000);
     return;
   }
 
   if (cmd === "g") {
     source = source === "grid" ? "inverter" : "grid";
-    console.log(`[Sim] Source switched to: ${source} (cap: ${source === "inverter" ? rules.capInverter : rules.cap} W)`);
+    console.log(`[Sim] Source switched to: ${source} (active cap: ${source === "inverter" ? rules.capInverter : rules.cap} W)`);
     return;
   }
 
-  if (["1", "2", "3", "4"].includes(cmd)) {
+  if (["1", "2"].includes(cmd)) {
     const lineIndex = parseInt(cmd, 10) - 1;
     relays[lineIndex] = !relays[lineIndex];
     publishLineState(lineIndex, "manual");
@@ -439,13 +443,12 @@ rl.on("line", (line) => {
   }
 
   if (cmd === "q") {
-    console.log("[Sim] Shutting down gracefully…");
+    console.log("[Sim] Shutting down simulator…");
     if (tickInterval) clearInterval(tickInterval);
-    // Publish offline status before disconnecting
     publish(t.status, "offline", { retain: true });
     setTimeout(() => {
       client.end(false, {}, () => {
-        console.log("[Sim] Disconnected. Bye!");
+        console.log("[Sim] Disconnected cleanly.");
         process.exit(0);
       });
     }, 500);
@@ -453,18 +456,17 @@ rl.on("line", (line) => {
   }
 
   if (cmd) {
-    console.log("[Sim] Unknown command. Use: v, h, g, 1, 2, 3, 4, q");
+    console.log("[Sim] Available commands: v (surge), h (heavy load), a (anomaly spike), g (grid/inverter), 1, 2, q (quit)");
   }
 });
 
-// ─── Graceful shutdown on Ctrl+C ──────────────────────────────────────────────
 process.on("SIGINT", () => {
   console.log("\n[Sim] SIGINT received — shutting down…");
   if (tickInterval) clearInterval(tickInterval);
   publish(t.status, "offline", { retain: true });
   setTimeout(() => {
     client.end(false, {}, () => {
-      console.log("[Sim] Disconnected. Bye!");
+      console.log("[Sim] Disconnected cleanly.");
       process.exit(0);
     });
   }, 500);

@@ -1,12 +1,6 @@
 /**
  * lib/utils-cn.ts
- * Tailwind class-merge helper.
- * Separated from utils.ts so that utils.ts stays server-safe
- * (clsx / tailwind-merge are fine everywhere, but this keeps concerns clear).
+ * Re-exports `cn` from the main utils module for backward compatibility.
+ * Components can import from either "@/lib/utils" or "@/lib/utils-cn".
  */
-import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
-
-export function cn(...inputs: ClassValue[]): string {
-  return twMerge(clsx(inputs));
-}
+export { cn } from "@/lib/utils";

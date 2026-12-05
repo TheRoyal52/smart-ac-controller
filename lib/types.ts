@@ -7,17 +7,31 @@
 
 // ─── MQTT payloads (ESP32 ↔ App) ─────────────────────────────────────────────
 
+/** Real-time metrics from an individual PZEM sensor on a load line */
+export interface LineTelemetry {
+  id: number;   // Line 1 or Line 2
+  v: number;    // Voltage (V)
+  i: number;    // Current (A)
+  w: number;    // Active power (W)
+  hz: number;   // Frequency (Hz)
+  pf: number;   // Power factor (0–1)
+  va: number;   // Apparent power (VA)
+  var: number;  // Reactive power (VAR)
+  kwh: number;  // Accumulated energy (kWh)
+}
+
 /** panel/{id}/telemetry — published ~1/sec by the ESP32 */
 export interface TelemetryPayload {
-  v: number;   // Voltage (V)
-  i: number;   // Current (A)
-  w: number;   // Active power (W)
-  hz: number;  // Frequency (Hz)
+  v: number;   // Total / Mains Voltage (V)
+  i: number;   // Total Current (A)
+  w: number;   // Total Active power (W)
+  hz: number;  // Mains Frequency (Hz)
   pf: number;  // Power factor (0–1)
   va: number;  // Apparent power (VA)
   var: number; // Reactive power (VAR)
-  kwh: number; // Energy accumulator (kWh, session total)
+  kwh: number; // Combined Energy accumulator (kWh)
   src: "grid" | "inverter";
+  lines?: LineTelemetry[]; // Dual PZEM sensor readings per load circuit
 }
 
 /** Possible reasons for a line state change */
@@ -41,9 +55,37 @@ export interface RulesPayload {
   recover: number;                                     // Recovery voltage (V)
   hold: number;                                        // Hold time before reconnect (s)
   stagger: number;                                     // Stagger delay between boot-ups (s)
-  priority: [number, number, number, number];          // Line IDs in priority order (index 0 = highest)
-  lineCaps: [number, number, number, number];          // Per-line power caps (W, 0 = disabled)
-  quotas: [number, number, number, number];            // Per-line daily kWh quotas (0 = disabled)
+  priority: number[];                                  // Line IDs in priority order (index 0 = highest, e.g. [1, 2])
+  lineCaps: number[];                                  // Per-line power caps (W, 0 = disabled)
+  quotas: number[];                                    // Per-line daily kWh quotas (0 = disabled)
+}
+
+/** Time-of-Use (ToU) Scheduling Configuration */
+export interface TouConfig {
+  enabled: boolean;
+  peakStart: string;     // e.g. "18:00"
+  peakEnd: string;       // e.g. "22:00"
+  peakRate: number;      // ₹/kWh during peak
+  offPeakRate: number;   // ₹/kWh during off-peak
+  autoShedNormalInPeak: boolean; // Auto-shed normal priority load during peak hours
+}
+
+/** Appliance Health & Anomaly Signature */
+export interface AnomalyRecord {
+  id: string;
+  lineId: number;
+  type: "spike" | "drop" | "unauthorized_load";
+  deltaW: number;
+  baselineW: number;
+  currentW: number;
+  ts: number; // Unix timestamp ms
+}
+
+/** Local LAN Fallback Configuration */
+export interface LanFallbackConfig {
+  enabled: boolean;
+  lanUrl: string;        // e.g. "ws://192.168.1.100:81" or "ws://esp01.local:81"
+  isUsingLan: boolean;
 }
 
 export type EventSeverity = "INFO" | "WARNING" | "CRITICAL";
@@ -73,14 +115,16 @@ export interface LineCommandPayload {
  * `name` lives in localStorage only — never sent to the ESP32.
  */
 export interface LineState {
-  id: number;        // 1–4
+  id: number;        // 1–2
   name: string;      // Editable (max 16 chars), falls back to "Line N" if empty
   on: boolean;
   /** True while waiting for the ESP32 to confirm a toggle (2s timeout) */
   pending: boolean;
   reason: LineReason;
-  /** Live wattage estimate from telemetry (optional — not in MQTT line state) */
+  /** Live wattage estimate or measured watts from PZEM */
   watts?: number;
+  /** Direct real-time parameters from this line's dedicated PZEM sensor */
+  metrics?: LineTelemetry;
 }
 
 export type ConnectionStatus = "connected" | "reconnecting" | "offline";
