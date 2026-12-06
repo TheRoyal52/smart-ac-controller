@@ -8,6 +8,7 @@
  */
 "use client";
 
+import { memo, useMemo } from "react";
 import {
   AreaChart,
   Area,
@@ -25,37 +26,32 @@ interface SparklineProps {
   maxPoints?: number;
 }
 
-export function Sparkline({
+export const Sparkline = memo(function Sparkline({
   data,
   dataKey,
   color   = "#34d399",  // emerald-400
   height  = 40,
   maxPoints = 60,
 }: SparklineProps) {
-  if (data.length === 0) {
+  const finalData = useMemo(() => {
+    if (data.length === 0) return [];
+    const slice = data.slice(-maxPoints);
+    const firstLiveIdx = slice.findIndex((p) => !p.stale);
+
+    if (firstLiveIdx === -1) {
+      return slice.map((p) => ({ ts: p.ts, __stale: p[dataKey], __live: undefined }));
+    }
+
+    return slice.map((p, i) => ({
+      ts:      p.ts,
+      __stale: i < firstLiveIdx ? p[dataKey] : undefined,
+      __live:  i >= firstLiveIdx ? p[dataKey] : undefined,
+    }));
+  }, [data, dataKey, maxPoints]);
+
+  if (finalData.length === 0) {
     return <div style={{ height }} className="w-full opacity-20" />;
   }
-
-  const slice = data.slice(-maxPoints);
-
-  // Find first live index to separate stale/live segments
-  const firstLiveIdx = slice.findIndex((p) => !p.stale);
-
-  // Annotate: give stale points a `__stale` key with the value,
-  // and live points a `__live` key. Recharts renders gaps for undefined.
-  const chartData = slice.map((p, i) => ({
-    ts:      p.ts,
-    __stale: i < firstLiveIdx || firstLiveIdx === -1
-               ? (i < firstLiveIdx ? p[dataKey] : undefined)
-               : undefined,
-    __live:  firstLiveIdx === -1 || i >= firstLiveIdx ? p[dataKey] : undefined,
-  }));
-
-  // When all points are stale (no live yet), use __stale for all
-  const allStale = firstLiveIdx === -1;
-  const finalData = allStale
-    ? slice.map((p) => ({ ts: p.ts, __stale: p[dataKey], __live: undefined }))
-    : chartData;
 
   return (
     <ResponsiveContainer width="100%" height={height}>
@@ -106,4 +102,4 @@ export function Sparkline({
       </AreaChart>
     </ResponsiveContainer>
   );
-}
+});

@@ -22,17 +22,17 @@ const connectionConfig: Record<
   connected: {
     label:     "Connected",
     icon:      <Wifi size={13} aria-hidden />,
-    className: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
+    className: "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30",
   },
   reconnecting: {
     label:     "Reconnecting…",
     icon:      <RefreshCw size={13} className="animate-spin" aria-hidden />,
-    className: "bg-amber-500/20 text-amber-400 border-amber-500/30",
+    className: "bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30",
   },
   offline: {
     label:     "Broker offline",
     icon:      <WifiOff size={13} aria-hidden />,
-    className: "bg-red-500/20 text-red-400 border-red-500/30",
+    className: "bg-red-50 dark:bg-red-500/20 text-red-700 dark:text-red-400 border-red-200 dark:border-red-500/30",
   },
 };
 
@@ -43,17 +43,17 @@ const deviceConfig: Record<
   online: {
     label:     "Device online",
     icon:      <RadioTower size={13} aria-hidden />,
-    className: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
+    className: "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30",
   },
   offline: {
     label:     "Device offline",
     icon:      <Radio size={13} aria-hidden />,
-    className: "bg-red-500/20 text-red-400 border-red-500/30",
+    className: "bg-red-50 dark:bg-red-500/20 text-red-700 dark:text-red-400 border-red-200 dark:border-red-500/30",
   },
   unknown: {
     label:     "Waiting…",
-    icon:      <Radio size={13} className="opacity-50" aria-hidden />,
-    className: "bg-zinc-700/40 text-zinc-400 border-zinc-600/30",
+    icon:      <Radio size={13} className="opacity-60" aria-hidden />,
+    className: "bg-zinc-100 dark:bg-zinc-700/40 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-600/30",
   },
 };
 

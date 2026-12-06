@@ -180,21 +180,29 @@ function shedLine(lineIndex, reason) {
 function checkLoadShedding(lineWatts) {
   const cap = source === "inverter" ? rules.capInverter : rules.cap;
   const totalW = computeTotalWatts(lineWatts);
-  if (totalW <= cap) return;
+  if (cap <= 0 || totalW <= cap) return;
 
-  // Shed lowest priority line that is currently ON
-  const priorityOrder = [...rules.priority];
-  for (let p = priorityOrder.length - 1; p >= 0; p--) {
-    const lineId    = priorityOrder[p];
-    const lineIndex = lineId - 1;
-    if (relays[lineIndex]) {
-      console.log(
-        `[Sim] Load shed triggered: total=${Math.round(totalW)}W > cap=${cap}W. ` +
-        `Isolating Line ${lineId} (Normal priority pos ${p}).`
-      );
-      shedLine(lineIndex, "overload");
-      return;
+  const priorityId    = rules.priority[0] === 2 ? 2 : 1;
+  const normalId      = priorityId === 1 ? 2 : 1;
+  const priorityIndex = priorityId - 1;
+  const normalIndex   = normalId - 1;
+  const priorityW     = lineWatts[priorityIndex] ?? 0;
+
+  if (priorityW > cap) {
+    if (relays[normalIndex]) {
+      console.log(`[Sim] Shedding Normal Line ${normalId} (total=${Math.round(totalW)}W, priority=${Math.round(priorityW)}W > cap=${cap}W).`);
+      shedLine(normalIndex, "overload");
     }
+    if (relays[priorityIndex]) {
+      console.log(`[Sim] Shedding Priority Line ${priorityId} (priority=${Math.round(priorityW)}W > cap=${cap}W).`);
+      shedLine(priorityIndex, "overload");
+    }
+  } else if (relays[normalIndex]) {
+    console.log(
+      `[Sim] Load shed triggered: total=${Math.round(totalW)}W > cap=${cap}W, ` +
+      `priority=${Math.round(priorityW)}W <= cap. Isolating only Normal Line ${normalId}.`
+    );
+    shedLine(normalIndex, "overload");
   }
 }
 

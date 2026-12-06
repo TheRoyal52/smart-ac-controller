@@ -40,18 +40,18 @@ const SEV_CONFIG: Record<
 > = {
   INFO: {
     icon:      <Info size={14} aria-hidden />,
-    className: "text-sky-400",
-    dotClass:  "bg-sky-400",
+    className: "text-sky-600 dark:text-sky-400",
+    dotClass:  "bg-sky-500 dark:bg-sky-400",
   },
   WARNING: {
     icon:      <AlertTriangle size={14} aria-hidden />,
-    className: "text-amber-400",
-    dotClass:  "bg-amber-400",
+    className: "text-amber-600 dark:text-amber-400",
+    dotClass:  "bg-amber-500 dark:bg-amber-400",
   },
   CRITICAL: {
     icon:      <AlertCircle size={14} aria-hidden />,
-    className: "text-red-400",
-    dotClass:  "bg-red-400",
+    className: "text-red-600 dark:text-red-400",
+    dotClass:  "bg-red-500 dark:bg-red-400",
   },
 };
 
@@ -179,15 +179,15 @@ export function AlertDrawer({ open, onClose }: AlertDrawerProps) {
 
         {/* Push Notification permission banner */}
         {notifPermission === "default" && (
-          <div className="flex items-center justify-between gap-3 px-4 py-2 bg-zinc-950/80 border-b border-zinc-800 text-xs">
-            <div className="flex items-center gap-2 text-zinc-300">
-              <Bell size={13} className="text-emerald-400 shrink-0" />
+          <div className="flex items-center justify-between gap-3 px-4 py-2 bg-zinc-50 dark:bg-zinc-950/80 border-b border-zinc-200 dark:border-zinc-800 text-xs">
+            <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+              <Bell size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>Enable background browser push alerts</span>
             </div>
             <button
               type="button"
               onClick={requestNotif}
-              className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 rounded transition-colors"
+              className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 px-2.5 py-1 rounded transition-colors"
             >
               Enable
             </button>
@@ -198,12 +198,12 @@ export function AlertDrawer({ open, onClose }: AlertDrawerProps) {
         {activeTab === "events" ? (
           <ScrollArea className="flex-1 overflow-auto">
             {events.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-16 text-zinc-600">
+              <div className="flex flex-col items-center justify-center gap-3 py-16 text-zinc-500">
                 <BellOff size={32} />
                 <p className="text-sm">No events logged yet</p>
               </div>
             ) : (
-              <ul className="divide-y divide-zinc-800/60" role="list">
+              <ul className="divide-y divide-zinc-200 dark:divide-zinc-800/60" role="list">
                 {events.map((event) => (
                   <EventItem key={event.id} event={event} />
                 ))}
@@ -213,7 +213,7 @@ export function AlertDrawer({ open, onClose }: AlertDrawerProps) {
         ) : (
           <ScrollArea className="flex-1 overflow-auto p-4 space-y-3">
             {anomalies.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-16 text-zinc-600">
+              <div className="flex flex-col items-center justify-center gap-3 py-16 text-zinc-500">
                 <Activity size={32} />
                 <p className="text-sm">No anomalous electrical signatures detected</p>
                 <p className="text-xs text-zinc-500 text-center max-w-xs">
@@ -225,12 +225,14 @@ export function AlertDrawer({ open, onClose }: AlertDrawerProps) {
                 {anomalies.map((a) => (
                   <div
                     key={a.id}
-                    className="p-3 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5"
+                    className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950/80 border border-zinc-200 dark:border-zinc-800 space-y-1.5"
                   >
                     <div className="flex items-center justify-between text-xs">
                       <span className={cn(
                         "font-semibold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded",
-                        a.type === "spike" ? "bg-red-500/15 text-red-400 border border-red-500/30" : "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                        a.type === "spike"
+                          ? "bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30"
+                          : "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30"
                       )}>
                         Wattage {a.type}
                       </span>
@@ -238,8 +240,8 @@ export function AlertDrawer({ open, onClose }: AlertDrawerProps) {
                         {new Date(a.ts).toLocaleTimeString()}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-200">
-                      Delta: <strong className="text-white font-mono">{a.type === "spike" ? "+" : "-"}{Math.round(a.deltaW)} W</strong> from {Math.round(a.baselineW)} W baseline to {Math.round(a.currentW)} W.
+                    <p className="text-xs text-zinc-700 dark:text-zinc-200">
+                      Delta: <strong className="text-zinc-900 dark:text-white font-mono">{a.type === "spike" ? "+" : "-"}{Math.round(a.deltaW)} W</strong> from {Math.round(a.baselineW)} W baseline to {Math.round(a.currentW)} W.
                     </p>
                   </div>
                 ))}
@@ -258,13 +260,13 @@ function EventItem({ event }: { event: AppEvent }) {
   const sev = SEV_CONFIG[event.sev];
 
   return (
-    <li className={cn("flex gap-3 px-4 py-3", !event.read && "bg-zinc-800/30")}>
+    <li className={cn("flex gap-3 px-4 py-3", !event.read && "bg-emerald-50/70 dark:bg-zinc-800/30")}>
       <div className={cn("mt-0.5 shrink-0", sev.className)}>
         {sev.icon}
       </div>
 
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="text-xs text-zinc-200 leading-snug break-words">
+        <p className="text-xs text-zinc-800 dark:text-zinc-200 leading-snug break-words">
           {event.msg}
         </p>
         <div className="flex items-center gap-2">

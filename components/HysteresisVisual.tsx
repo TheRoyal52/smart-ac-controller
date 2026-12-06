@@ -14,6 +14,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { useAppStore } from "@/lib/store";
 
 interface HysteresisVisualProps {
   ov:      number;  // overvoltage trip threshold
@@ -29,6 +30,13 @@ const BAR_X          = 60;
 const BAR_WIDTH      = 36;
 
 export function HysteresisVisual({ ov, uv, recover, currentV }: HysteresisVisualProps) {
+  const theme = useAppStore((s) => s.theme);
+  const isDark = theme === "dark";
+  const outlineColor = isDark ? "#3f3f46" : "#d4d4d8";
+  const recColor     = isDark ? "#a3e635" : "#16a34a";
+  const uvColor      = isDark ? "#f97316" : "#ea580c";
+  const liveColor    = isDark ? "#60a5fa" : "#0284c7";
+  const tickColor    = isDark ? "#71717a" : "#52525b";
   const minV = uv  - 20;
   const maxV = ov  + 20;
   const range = maxV - minV;
@@ -99,13 +107,13 @@ export function HysteresisVisual({ ov, uv, recover, currentV }: HysteresisVisual
         <rect
           x={BAR_X} y={topY}
           width={BAR_WIDTH} height={bottomY - topY}
-          fill="none" stroke="#3f3f46" strokeWidth={1} rx={4}
+          fill="none" stroke={outlineColor} strokeWidth={1} rx={4}
         />
 
         {/* Threshold lines */}
-        <ThresholdLine x={BAR_X} y={ovY}      label={`${ov}V OV`}      color="#ef4444" barW={BAR_WIDTH} />
-        <ThresholdLine x={BAR_X} y={recoverY} label={`${recover}V Rec`} color="#a3e635" barW={BAR_WIDTH} />
-        <ThresholdLine x={BAR_X} y={uvY}      label={`${uv}V UV`}       color="#f97316" barW={BAR_WIDTH} />
+        <ThresholdLine x={BAR_X} y={ovY}      label={`${ov}V OV`}      color="#ef4444"   barW={BAR_WIDTH} />
+        <ThresholdLine x={BAR_X} y={recoverY} label={`${recover}V Rec`} color={recColor}  barW={BAR_WIDTH} />
+        <ThresholdLine x={BAR_X} y={uvY}      label={`${uv}V UV`}       color={uvColor}   barW={BAR_WIDTH} />
 
         {/* Tick marks and voltage labels */}
         {ticks.map((v) => {
@@ -116,11 +124,11 @@ export function HysteresisVisual({ ov, uv, recover, currentV }: HysteresisVisual
             <g key={v}>
               <line
                 x1={BAR_X - 4} y1={y} x2={BAR_X} y2={y}
-                stroke="#52525b" strokeWidth={0.5}
+                stroke={tickColor} strokeWidth={0.5}
               />
               <text
                 x={BAR_X - 6} y={y + 3}
-                fontSize={7} textAnchor="end" fill="#71717a"
+                fontSize={7} textAnchor="end" fill={tickColor}
                 fontFamily="monospace"
               >
                 {v}
@@ -135,15 +143,15 @@ export function HysteresisVisual({ ov, uv, recover, currentV }: HysteresisVisual
             {/* Dashed line across bar */}
             <line
               x1={BAR_X} y1={liveY} x2={BAR_X + BAR_WIDTH} y2={liveY}
-              stroke="#60a5fa" strokeWidth={1.5} strokeDasharray="3 2"
+              stroke={liveColor} strokeWidth={1.5} strokeDasharray="3 2"
             />
             {/* Dot */}
-            <circle cx={BAR_X + BAR_WIDTH / 2} cy={liveY} r={4} fill="#60a5fa" />
+            <circle cx={BAR_X + BAR_WIDTH / 2} cy={liveY} r={4} fill={liveColor} />
             {/* Label */}
             <text
               x={BAR_X + BAR_WIDTH + 4}
               y={liveY + 4}
-              fontSize={8} fill="#60a5fa" fontFamily="monospace"
+              fontSize={8} fill={liveColor} fontFamily="monospace" fontWeight="600"
             >
               {currentV.toFixed(1)}V
             </text>
@@ -153,11 +161,11 @@ export function HysteresisVisual({ ov, uv, recover, currentV }: HysteresisVisual
 
       {/* Legend */}
       <figcaption className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[10px]">
-        <LegItem color="bg-red-500/50"    label="Trip zone" />
-        <LegItem color="bg-emerald-500/30" label="Normal"   />
-        <LegItem color="bg-amber-500/30"  label="Hold zone" />
+        <LegItem color="bg-red-500/60"    label="Trip zone" />
+        <LegItem color="bg-emerald-500/40" label="Normal"   />
+        <LegItem color="bg-amber-500/40"  label="Hold zone" />
         {currentV !== undefined && (
-          <LegItem color="bg-sky-400" label={`Live: ${currentV.toFixed(1)}V`} />
+          <LegItem color="bg-sky-500 dark:bg-sky-400" label={`Live: ${currentV.toFixed(1)}V`} />
         )}
       </figcaption>
     </figure>
@@ -185,7 +193,7 @@ function ThresholdLine({
 
 function LegItem({ color, label }: { color: string; label: string }) {
   return (
-    <div className="flex items-center gap-1 text-zinc-400">
+    <div className="flex items-center gap-1 text-zinc-600 dark:text-zinc-400">
       <span className={`w-2.5 h-2.5 rounded-sm ${color}`} />
       {label}
     </div>

@@ -214,7 +214,7 @@ export function DashboardView() {
               <Layers size={14} className="text-emerald-500" />
               Combined Total Parameters
             </h2>
-            <span className="text-[11px] font-mono text-zinc-400">
+            <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
               Sum of Line 1 + Line 2 Readings
             </span>
           </div>
@@ -273,11 +273,11 @@ export function DashboardView() {
             </div>
           </div>
 
-          <div className="rounded-xl px-3.5 py-2.5 bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-200 dark:border-zinc-800/60 text-xs text-zinc-500 flex items-center justify-between flex-wrap gap-2">
+          <div className="rounded-xl px-3.5 py-2.5 bg-zinc-100/80 dark:bg-zinc-900/40 border border-zinc-200 dark:border-zinc-800/60 text-xs text-zinc-600 dark:text-zinc-400 flex items-center justify-between flex-wrap gap-2">
             <span>
               💡 <strong>Dual-PZEM Note:</strong> Only Total Energy and Total Load Connected are combined. AC Voltage, Frequency, Power Factor, Reactive and Apparent power are measured independently per circuit.
             </span>
-            <span className="text-zinc-400">
+            <span className="text-zinc-500 dark:text-zinc-400">
               Select <strong>Line 1</strong> or <strong>Line 2</strong> tab above for individual electrical parameters.
             </span>
           </div>
@@ -286,12 +286,12 @@ export function DashboardView() {
         /* ── Tab 1 & Tab 2: Individual PZEM Parameter Grid (8 Engineering Metrics) ── */
         <section aria-labelledby="metrics-heading">
           <div className="flex items-center justify-between mb-3">
-            <h2 id="metrics-heading" className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">
+            <h2 id="metrics-heading" className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-widest">
               {selectedLineTab === 1
                 ? `PZEM 1 · ${line1Obj?.name ?? "Line 1"} (${isLine1Priority ? "Priority" : "Normal"}) Parameters`
                 : `PZEM 2 · ${line2Obj?.name ?? "Line 2"} (${isLine2Priority ? "Priority" : "Normal"}) Parameters`}
             </h2>
-            <span className="text-[11px] font-mono text-zinc-400">
+            <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
               {activeMetrics ? `${activeMetrics.hz} Hz · PF ${activeMetrics.pf}` : ""}
             </span>
           </div>
@@ -303,8 +303,8 @@ export function DashboardView() {
               value={v.split(" ")[0]}
               unit="V"
               icon={<Zap size={16} />}
-              color="#60a5fa"
-              colorClass="text-sky-500 dark:text-sky-400"
+              color="#0284c7"
+              colorClass="text-sky-600 dark:text-sky-400"
               history={history}
               historyKey="v"
             />
@@ -315,8 +315,8 @@ export function DashboardView() {
               value={i.split(" ")[0]}
               unit="A"
               icon={<Activity size={16} />}
-              color="#f59e0b"
-              colorClass="text-amber-500 dark:text-amber-400"
+              color="#d97706"
+              colorClass="text-amber-600 dark:text-amber-400"
               history={history}
               historyKey="i"
             />
@@ -327,8 +327,8 @@ export function DashboardView() {
               value={activeMetrics ? (activeMetrics.w >= 1000 ? (activeMetrics.w / 1000).toFixed(2) : Math.round(activeMetrics.w).toString()) : "—"}
               unit={activeMetrics && activeMetrics.w >= 1000 ? "kW" : "W"}
               icon={<Gauge size={16} />}
-              color="#10b981"
-              colorClass="text-emerald-500 dark:text-emerald-400"
+              color="#059669"
+              colorClass="text-emerald-600 dark:text-emerald-400"
               history={history}
               historyKey="w"
             />
@@ -339,8 +339,8 @@ export function DashboardView() {
               value={hz.split(" ")[0]}
               unit="Hz"
               icon={<Waves size={16} />}
-              color="#8b5cf6"
-              colorClass="text-violet-500 dark:text-violet-400"
+              color="#7c3aed"
+              colorClass="text-violet-600 dark:text-violet-400"
             />
 
             <MetricCard
@@ -348,8 +348,8 @@ export function DashboardView() {
               label="Power Factor"
               value={pf}
               icon={<TrendingUp size={16} />}
-              color="#10b981"
-              colorClass="text-emerald-500 dark:text-emerald-400"
+              color="#059669"
+              colorClass="text-emerald-600 dark:text-emerald-400"
             />
 
             <MetricCard
@@ -358,8 +358,8 @@ export function DashboardView() {
               value={activeMetrics ? (activeMetrics.va >= 1000 ? (activeMetrics.va / 1000).toFixed(2) : Math.round(activeMetrics.va).toString()) : "—"}
               unit={activeMetrics && activeMetrics.va >= 1000 ? "kVA" : "VA"}
               icon={<Zap size={16} />}
-              color="#0ea5e9"
-              colorClass="text-sky-500 dark:text-sky-300"
+              color="#0284c7"
+              colorClass="text-sky-600 dark:text-sky-300"
             />
 
             <MetricCard
@@ -368,8 +368,8 @@ export function DashboardView() {
               value={activeMetrics ? Math.round(Math.abs(activeMetrics.var)).toString() : "—"}
               unit="VAR"
               icon={<BarChart2 size={16} />}
-              color="#f59e0b"
-              colorClass="text-amber-500 dark:text-amber-400"
+              color="#d97706"
+              colorClass="text-amber-600 dark:text-amber-400"
             />
 
             <MetricCard
@@ -378,8 +378,8 @@ export function DashboardView() {
               value={kwh.split(" ")[0]}
               unit="kWh"
               icon={<Battery size={16} />}
-              color="#8b5cf6"
-              colorClass="text-violet-500 dark:text-violet-400"
+              color="#7c3aed"
+              colorClass="text-violet-600 dark:text-violet-400"
             />
           </div>
         </section>

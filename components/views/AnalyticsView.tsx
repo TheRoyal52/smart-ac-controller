@@ -62,9 +62,9 @@ function ChartTooltip({
   if (!active || !payload?.length) return null;
   const labelText = typeof label === "number" ? new Date(label).toLocaleTimeString() : label;
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-xs shadow-xl">
+    <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-xs shadow-xl">
       {labelText && (
-        <p className="text-zinc-500 mb-1">{labelText}</p>
+        <p className="text-zinc-600 dark:text-zinc-400 mb-1 font-medium">{labelText}</p>
       )}
       {payload.map((p) => (
         <p key={p.dataKey} style={{ color: p.color }}>
@@ -80,6 +80,11 @@ export function AnalyticsView() {
   const telemetry = useAppStore((s) => s.telemetry);
   const rules     = useAppStore((s) => s.rulesDraft);
   const touConfig = useAppStore((s) => s.touConfig);
+  const theme     = useAppStore((s) => s.theme);
+
+  const gridStroke = theme === "dark" ? "#27272a" : "#e4e4e7";
+  const tickFill   = theme === "dark" ? "#71717a" : "#52525b";
+  const dayTickFill = theme === "dark" ? "#a1a1aa" : "#3f3f46";
 
   const [viewMode, setViewMode] = useState<"live" | "hourly" | "weekly">("live");
   const [rangeMs, setRangeMs]   = useState<number>(15 * 60 * 1000);
@@ -159,17 +164,17 @@ export function AnalyticsView() {
       {/* Top Header & Analytics View Switcher */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
-          <BarChart3 size={20} className="text-violet-400" />
+          <BarChart3 size={20} className="text-violet-600 dark:text-violet-400" />
           <div>
-            <h1 className="text-lg font-bold text-zinc-100">Time-Series Analytics</h1>
-            <p className="text-xs text-zinc-500">
+            <h1 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">Time-Series Analytics</h1>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
               High-resolution power metrics, 24h consumption, and tariff billing
             </p>
           </div>
         </div>
 
         {/* View Mode Buttons */}
-        <div className="flex rounded-xl bg-zinc-900 border border-zinc-800 p-1 gap-1">
+        <div className="flex rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-1 gap-1">
           <button
             type="button"
             onClick={() => setViewMode("live")}
@@ -177,7 +182,7 @@ export function AnalyticsView() {
               "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               viewMode === "live"
                 ? "bg-violet-600 text-white shadow"
-                : "text-zinc-400 hover:text-zinc-200"
+                : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
             )}
           >
             <Activity size={13} />
@@ -190,7 +195,7 @@ export function AnalyticsView() {
               "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               viewMode === "hourly"
                 ? "bg-violet-600 text-white shadow"
-                : "text-zinc-400 hover:text-zinc-200"
+                : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
             )}
           >
             <Clock size={13} />
@@ -203,7 +208,7 @@ export function AnalyticsView() {
               "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               viewMode === "weekly"
                 ? "bg-violet-600 text-white shadow"
-                : "text-zinc-400 hover:text-zinc-200"
+                : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
             )}
           >
             <Calendar size={13} />
@@ -214,20 +219,20 @@ export function AnalyticsView() {
 
       {/* ── Key stats cards ─────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatCard icon={<Zap size={14} />}      label="Session Energy" value={`${sessionKwh.toFixed(3)} kWh`} color="text-violet-400" />
-        <StatCard icon={<Gauge size={14} />}     label="Peak Power"    value={`${Math.round(peakW)} W`}         color="text-amber-400" />
-        <StatCard icon={<Activity size={14} />}  label="Avg Voltage"   value={`${avgV.toFixed(1)} V`}           color="text-sky-400" />
-        <StatCard icon={<Receipt size={14} />}   label="Est. 30D Bill" value={`₹${Math.round(projectedMonthlyCost)}`} color="text-emerald-400" />
+        <StatCard icon={<Zap size={14} />}      label="Session Energy" value={`${sessionKwh.toFixed(3)} kWh`} color="text-violet-600 dark:text-violet-400" />
+        <StatCard icon={<Gauge size={14} />}     label="Peak Power"    value={`${Math.round(peakW)} W`}         color="text-amber-600 dark:text-amber-400" />
+        <StatCard icon={<Activity size={14} />}  label="Avg Voltage"   value={`${avgV.toFixed(1)} V`}           color="text-sky-600 dark:text-sky-400" />
+        <StatCard icon={<Receipt size={14} />}   label="Est. 30D Bill" value={`₹${Math.round(projectedMonthlyCost)}`} color="text-emerald-600 dark:text-emerald-400" />
       </div>
 
       {/* ── View 1: Live Rolling Buffer View ─────────────────────────────────── */}
       {viewMode === "live" && (
         <div className="space-y-6">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-400">
+            <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
               Rolling Buffer Window ({liveFiltered.length} points recorded)
             </span>
-            <div className="flex rounded-lg border border-zinc-800 overflow-hidden" role="group">
+            <div className="flex rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden" role="group">
               {RANGES.map(({ label, ms }) => (
                 <button
                   key={ms}
@@ -237,7 +242,7 @@ export function AnalyticsView() {
                     "px-3 py-1 text-xs font-medium transition-colors",
                     rangeMs === ms
                       ? "bg-violet-600 text-white font-semibold"
-                      : "text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800",
+                      : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800",
                   )}
                 >
                   {label}
@@ -253,22 +258,22 @@ export function AnalyticsView() {
             ) : (
               <ResponsiveContainer width="100%" height={160}>
                 <LineChart data={liveFiltered} margin={{ top: 4, right: 8, bottom: 0, left: -20 }}>
-                  <CartesianGrid stroke="#27272a" strokeDasharray="3 3" />
+                  <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
                   <XAxis
                     dataKey="ts"
                     type="number"
                     domain={["dataMin", "dataMax"]}
                     tickFormatter={(v: number) => new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    tick={{ fontSize: 9, fill: "#71717a" }}
+                    tick={{ fontSize: 9, fill: tickFill }}
                     tickLine={false}
                     axisLine={false}
                   />
-                  <YAxis domain={["auto", "auto"]} tick={{ fontSize: 9, fill: "#71717a" }} tickLine={false} axisLine={false} />
+                  <YAxis domain={["auto", "auto"]} tick={{ fontSize: 9, fill: tickFill }} tickLine={false} axisLine={false} />
                   <Tooltip content={<ChartTooltip unit="V" />} />
                   <ReferenceLine y={rules.ov} stroke="#ef4444" strokeDasharray="4 2" strokeOpacity={0.6} />
                   <ReferenceLine y={rules.uv} stroke="#f97316" strokeDasharray="4 2" strokeOpacity={0.6} />
                   <ReferenceLine y={rules.recover} stroke="#22c55e" strokeDasharray="4 2" strokeOpacity={0.5} />
-                  <Line type="monotone" dataKey="v" name="Voltage" stroke="#60a5fa" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                  <Line type="monotone" dataKey="v" name="Voltage" stroke="#0284c7" strokeWidth={1.75} dot={false} isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
             )}
@@ -281,20 +286,20 @@ export function AnalyticsView() {
             ) : (
               <ResponsiveContainer width="100%" height={160}>
                 <AreaChart data={liveFiltered} margin={{ top: 4, right: 8, bottom: 0, left: -20 }}>
-                  <CartesianGrid stroke="#27272a" strokeDasharray="3 3" />
+                  <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
                   <XAxis
                     dataKey="ts"
                     type="number"
                     domain={["dataMin", "dataMax"]}
                     tickFormatter={(v: number) => new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    tick={{ fontSize: 9, fill: "#71717a" }}
+                    tick={{ fontSize: 9, fill: tickFill }}
                     tickLine={false}
                     axisLine={false}
                   />
-                  <YAxis domain={["auto", "auto"]} tick={{ fontSize: 9, fill: "#71717a" }} tickLine={false} axisLine={false} />
+                  <YAxis domain={["auto", "auto"]} tick={{ fontSize: 9, fill: tickFill }} tickLine={false} axisLine={false} />
                   <Tooltip content={<ChartTooltip unit="W" />} />
-                  <ReferenceLine y={rules.cap} stroke="#34d399" strokeDasharray="4 2" strokeOpacity={0.5} />
-                  <Area type="monotone" dataKey="w" name="Active Power" stroke="#34d399" fill="#34d399" fillOpacity={0.12} strokeWidth={1.5} isAnimationActive={false} />
+                  <ReferenceLine y={rules.cap} stroke="#10b981" strokeDasharray="4 2" strokeOpacity={0.6} />
+                  <Area type="monotone" dataKey="w" name="Active Power" stroke="#10b981" fill="#10b981" fillOpacity={0.14} strokeWidth={1.75} isAnimationActive={false} />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -308,18 +313,18 @@ export function AnalyticsView() {
           <ChartCard title="24-Hour Hourly Consumption & Cost" subtitle="kWh / Hour with ToU Peak Highlight">
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={hourlyData} margin={{ top: 10, right: 8, bottom: 0, left: -20 }}>
-                <CartesianGrid stroke="#27272a" strokeDasharray="3 3" />
-                <XAxis dataKey="hour" tick={{ fontSize: 9, fill: "#71717a" }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fontSize: 9, fill: "#71717a" }} tickLine={false} axisLine={false} />
+                <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
+                <XAxis dataKey="hour" tick={{ fontSize: 9, fill: tickFill }} tickLine={false} axisLine={false} />
+                <YAxis tick={{ fontSize: 9, fill: tickFill }} tickLine={false} axisLine={false} />
                 <Tooltip
                   content={({ active, payload, label }) => {
                     if (!active || !payload?.length) return null;
                     const d = payload[0].payload;
                     return (
-                      <div className="bg-zinc-900 border border-zinc-700 rounded-lg p-2.5 text-xs shadow-xl">
-                        <p className="text-zinc-400 font-semibold mb-1">{label} {d.isPeak ? "(Peak Tariff)" : "(Off-Peak)"}</p>
-                        <p className="text-emerald-400">Energy: <span className="font-mono font-bold">{d.kwh} kWh</span></p>
-                        <p className="text-amber-400">Cost: <span className="font-mono font-bold">₹{d.cost}</span></p>
+                      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg p-2.5 text-xs shadow-xl">
+                        <p className="text-zinc-700 dark:text-zinc-300 font-semibold mb-1">{label} {d.isPeak ? "(Peak Tariff)" : "(Off-Peak)"}</p>
+                        <p className="text-emerald-600 dark:text-emerald-400">Energy: <span className="font-mono font-bold">{d.kwh} kWh</span></p>
+                        <p className="text-amber-600 dark:text-amber-400">Cost: <span className="font-mono font-bold">₹{d.cost}</span></p>
                       </div>
                     );
                   }}
@@ -329,12 +334,12 @@ export function AnalyticsView() {
             </ResponsiveContainer>
           </ChartCard>
 
-          <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800 text-xs text-zinc-400 flex items-center justify-between">
+          <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400 flex items-center justify-between flex-wrap gap-2">
             <span className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded bg-violet-500" />
               Peak Hours (18:00 – 22:00) billed at ₹{touConfig.peakRate}/kWh
             </span>
-            <span>Total 24h Projected: ₹{projected24hCost.toFixed(2)}</span>
+            <span className="font-medium text-zinc-800 dark:text-zinc-300">Total 24h Projected: ₹{projected24hCost.toFixed(2)}</span>
           </div>
         </div>
       )}
@@ -345,18 +350,18 @@ export function AnalyticsView() {
           <ChartCard title="7-Day Weekly Consumption Trend" subtitle="Daily kWh & Estimated Cost">
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={weeklyData} margin={{ top: 10, right: 8, bottom: 0, left: -20 }}>
-                <CartesianGrid stroke="#27272a" strokeDasharray="3 3" />
-                <XAxis dataKey="day" tick={{ fontSize: 10, fill: "#a1a1aa" }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fontSize: 9, fill: "#71717a" }} tickLine={false} axisLine={false} />
+                <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" />
+                <XAxis dataKey="day" tick={{ fontSize: 10, fill: dayTickFill }} tickLine={false} axisLine={false} />
+                <YAxis tick={{ fontSize: 9, fill: tickFill }} tickLine={false} axisLine={false} />
                 <Tooltip
                   content={({ active, payload, label }) => {
                     if (!active || !payload?.length) return null;
                     const d = payload[0].payload;
                     return (
-                      <div className="bg-zinc-900 border border-zinc-700 rounded-lg p-2.5 text-xs shadow-xl">
-                        <p className="text-zinc-300 font-semibold mb-1">{label}</p>
-                        <p className="text-emerald-400">Energy: <span className="font-mono font-bold">{d.kwh} kWh</span></p>
-                        <p className="text-amber-400">Total Cost: <span className="font-mono font-bold">₹{d.cost}</span></p>
+                      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg p-2.5 text-xs shadow-xl">
+                        <p className="text-zinc-700 dark:text-zinc-300 font-semibold mb-1">{label}</p>
+                        <p className="text-emerald-600 dark:text-emerald-400">Energy: <span className="font-mono font-bold">{d.kwh} kWh</span></p>
+                        <p className="text-amber-600 dark:text-amber-400">Total Cost: <span className="font-mono font-bold">₹{d.cost}</span></p>
                       </div>
                     );
                   }}
@@ -369,14 +374,14 @@ export function AnalyticsView() {
       )}
 
       {/* ── Tariff Cost Estimator ──────────────────────────────────────────── */}
-      <div className="rounded-2xl bg-zinc-900/80 border border-zinc-800 p-4 sm:p-5 space-y-4">
+      <div className="rounded-2xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 space-y-4 shadow-sm">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <Receipt size={16} />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-zinc-100">Tariff Cost Estimator</h2>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Tariff Cost Estimator</h2>
               <p className="text-xs text-zinc-500">Live expenditure model based on real-time and projected consumption</p>
             </div>
           </div>
@@ -389,10 +394,10 @@ export function AnalyticsView() {
                 type="button"
                 onClick={() => handleRateChange(preset)}
                 className={cn(
-                  "px-2 py-0.5 text-xs font-mono rounded border transition-colors",
+                  "px-2.5 py-1 text-xs font-mono rounded border transition-colors",
                   tariffRate === preset
-                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold"
-                    : "bg-zinc-800/60 text-zinc-400 border-zinc-700/60 hover:text-zinc-200"
+                    ? "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40 font-bold"
+                    : "bg-zinc-100 dark:bg-zinc-800/60 text-zinc-700 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700/60 hover:text-zinc-900 dark:hover:text-zinc-200"
                 )}
               >
                 ₹{preset}
@@ -402,8 +407,8 @@ export function AnalyticsView() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-          <div className="rounded-xl bg-zinc-950/60 border border-zinc-800/80 p-3 space-y-1.5">
-            <label htmlFor="tariff-input" className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider block">
+          <div className="rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800/80 p-3 space-y-1.5">
+            <label htmlFor="tariff-input" className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 uppercase tracking-wider block">
               Unit Rate (₹/kWh)
             </label>
             <div className="relative flex items-center">
@@ -416,16 +421,16 @@ export function AnalyticsView() {
                 max="100"
                 value={tariffRate}
                 onChange={(e) => handleRateChange(parseFloat(e.target.value) || 0)}
-                className="w-full bg-zinc-900 border border-zinc-700/80 rounded-lg pl-8 pr-3 py-1.5 text-sm font-mono text-zinc-100 focus:outline-none focus:border-emerald-500"
+                className="w-full bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700/80 rounded-lg pl-8 pr-3 py-1.5 text-sm font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
 
-          <div className="rounded-xl bg-zinc-950/60 border border-zinc-800/80 p-3 space-y-1">
-            <span className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider block">
+          <div className="rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800/80 p-3 space-y-1">
+            <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 uppercase tracking-wider block">
               Session Total Cost
             </span>
-            <div className="text-xl font-bold font-mono text-emerald-400 flex items-baseline gap-1">
+            <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 flex items-baseline gap-1">
               <span>₹</span>
               <span>{sessionCost.toFixed(2)}</span>
             </div>
@@ -434,11 +439,11 @@ export function AnalyticsView() {
             </p>
           </div>
 
-          <div className="rounded-xl bg-zinc-950/60 border border-zinc-800/80 p-3 space-y-1">
-            <span className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider block">
+          <div className="rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800/80 p-3 space-y-1">
+            <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 uppercase tracking-wider block">
               Projected (24-Hour)
             </span>
-            <div className="text-xl font-bold font-mono text-amber-400 flex items-baseline gap-1">
+            <div className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400 flex items-baseline gap-1">
               <span>₹</span>
               <span>{projected24hCost.toFixed(2)}</span>
               <span className="text-xs text-zinc-500 font-normal">/ day</span>
@@ -469,7 +474,7 @@ function StatCard({
     <div className="rounded-xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800/60 p-3.5 space-y-1 shadow-sm transition-colors">
       <div className={cn("flex items-center gap-1.5 text-xs", color)}>
         {icon}
-        <span className="text-zinc-500 text-[11px]">{label}</span>
+        <span className="text-zinc-600 dark:text-zinc-400 text-[11px]">{label}</span>
       </div>
       <p className="font-mono text-base font-bold text-zinc-900 dark:text-zinc-100">{value}</p>
     </div>
@@ -491,7 +496,7 @@ function ChartCard({
         <h2 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">
           {title}
         </h2>
-        <span className="text-[10px] text-zinc-400 font-mono">{subtitle}</span>
+        <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-mono">{subtitle}</span>
       </div>
       {children}
     </div>
@@ -500,7 +505,7 @@ function ChartCard({
 
 function EmptyChart() {
   return (
-    <div className="h-40 flex items-center justify-center text-xs text-zinc-600">
+    <div className="h-40 flex items-center justify-center text-xs text-zinc-500">
       Collecting live data points…
     </div>
   );

@@ -123,9 +123,12 @@ function handleMessage(
         voltage:  "voltage trip",
         quota:    "quota reached",
         panic:    "PANIC cutoff",
+        normal:   "auto-recovered",
       };
       const sev: EventPayload["sev"] =
-        result.data.reason === "panic" || result.data.reason === "voltage"
+        result.data.reason === "normal"
+          ? "INFO"
+          : result.data.reason === "panic" || result.data.reason === "voltage"
           ? "CRITICAL"
           : "WARNING";
       addEvent({
@@ -173,6 +176,8 @@ export function useMqttProvider(): void {
   const offlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastWattsRef = useRef<number | null>(null);
   const lastAnomalyTsRef = useRef<number>(0);
+  const lastNormalShedTsRef = useRef<number>(0);
+  const lastVoltageTripTsRef = useRef<number>(0);
   const warnedQuotasRef = useRef<Record<string, boolean>>({});
   const lanSocketRef = useRef<WebSocket | null>(null);
 
@@ -200,7 +205,7 @@ export function useMqttProvider(): void {
     loadLineNames();
 
     // 3. Broker settings
-    const deviceId  = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp01";
+    const deviceId  = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp32_01";
     const brokerUrl = process.env.NEXT_PUBLIC_MQTT_URL;
 
     if (!brokerUrl) {
@@ -294,7 +299,7 @@ export function useMqttProvider(): void {
       const client = useAppStore.getState().mqttClient;
       const offPayload = JSON.stringify({ on: false, state: "OFF" });
 
-      function sendLineOffCommand(lineId: number, reason: "overload" | "quota") {
+      function sendLineOffCommand(lineId: number, reason: "overload" | "quota" | "voltage") {
         if (client?.connected) {
           const topics = Array.from(new Set([
             `panel/${deviceId}/line/${lineId}/cmd`,
@@ -306,6 +311,33 @@ export function useMqttProvider(): void {
           });
         }
         useAppStore.getState().setLineState(lineId, { on: false, reason });
+      }
+
+      // A2) Overvoltage & Undervoltage Safety Trip Check (against active rulesDraft thresholds)
+      const lineVoltages = (t.lines ?? []).map((m) => m.v).filter((v) => v > 0);
+      const maxLiveV = lineVoltages.length > 0 ? Math.max(t.v, ...lineVoltages) : t.v;
+      const positiveVs = [t.v, ...lineVoltages].filter((v) => v > 50);
+      const minLiveV = positiveVs.length > 0 ? Math.min(...positiveVs) : 0;
+
+      const isOverVoltage  = maxLiveV > rules.ov;
+      const isUnderVoltage = minLiveV > 50 && minLiveV < rules.uv;
+
+      if (isOverVoltage || isUnderVoltage) {
+        const currentLines = useAppStore.getState().lines;
+        const activeOnLines = currentLines.filter((l) => l.on);
+        if (activeOnLines.length > 0) {
+          activeOnLines.forEach((l) => sendLineOffCommand(l.id, "voltage"));
+          if (Date.now() - lastVoltageTripTsRef.current > 3_000) {
+            lastVoltageTripTsRef.current = Date.now();
+            addEvent({
+              sev: "CRITICAL",
+              msg: isOverVoltage
+                ? `Overvoltage Trip: Mains (${maxLiveV.toFixed(1)} V) exceeded ${rules.ov} V OV ceiling. Relays isolated.`
+                : `Undervoltage Trip: Mains (${minLiveV.toFixed(1)} V) dropped below ${rules.uv} V UV floor. Relays isolated.`,
+              ts: Math.floor(Date.now() / 1000),
+            });
+          }
+        }
       }
 
       rules.quotas.forEach((quota, idx) => {
@@ -360,30 +392,50 @@ export function useMqttProvider(): void {
         }
       });
 
-      // C) Global Active Power Cap Autonomous Load Shedding
+      // C) Staged Global Active Power Cap Load Shedding (mirrors ESP32 2.5s settle window)
+      const SHED_SETTLE_MS = 2_500;
       const activeGlobalCap = t.src === "inverter" ? rules.capInverter : rules.cap;
       if (activeGlobalCap > 0 && t.w > activeGlobalCap) {
-        const normalLineId = rules.priority[1] ?? 2;
-        const priorityLineId = rules.priority[0] ?? 1;
-        const lines = useAppStore.getState().lines;
-        const normalLine = lines.find((l) => l.id === normalLineId);
-        const priorityLine = lines.find((l) => l.id === priorityLineId);
+        const priorityLineId = rules.priority[0] === 2 ? 2 : 1;
+        const normalLineId   = priorityLineId === 1 ? 2 : 1;
+        const lines          = useAppStore.getState().lines;
+        const normalLine     = lines.find((l) => l.id === normalLineId);
+        const priorityLine   = lines.find((l) => l.id === priorityLineId);
+
+        const priorityMetric = t.lines?.find((m) => m.id === priorityLineId);
+        const normalMetric   = t.lines?.find((m) => m.id === normalLineId);
 
         if (normalLine && normalLine.on) {
+          // STAGE 1: Shed ONLY non-priority line first and start 2.5s settle window
+          lastNormalShedTsRef.current = Date.now();
           sendLineOffCommand(normalLineId, "overload");
           addEvent({
-            sev: "CRITICAL",
-            msg: `Global Power Cap Exceeded: Total load (${Math.round(t.w)} W) > limit (${activeGlobalCap} W). Normal Line ${normalLineId} shed to protect system.`,
+            sev: "WARNING",
+            msg: `Global Cap Stage 1: Total (${Math.round(t.w)} W) > ${activeGlobalCap} W. Normal Line ${normalLineId} shed; preserving Priority Line ${priorityLineId}.`,
             ts: Math.floor(Date.now() / 1000),
           });
-        } else if (priorityLine && priorityLine.on && t.w > activeGlobalCap) {
-          sendLineOffCommand(priorityLineId, "overload");
-          addEvent({
-            sev: "CRITICAL",
-            msg: `Global Power Limit Breach: Total load (${Math.round(t.w)} W) still exceeds cap (${activeGlobalCap} W) with normal line OFF. Priority Line ${priorityLineId} cut off for protection.`,
-            ts: Math.floor(Date.now() / 1000),
-          });
+        } else if (
+          priorityLine &&
+          priorityLine.on &&
+          Date.now() - lastNormalShedTsRef.current >= SHED_SETTLE_MS
+        ) {
+          // STAGE 2: Settle window elapsed; isolate priority line ONLY if it alone exceeds cap (or telemetry has no per-line split)
+          const priorityW = priorityMetric ? priorityMetric.w : t.w;
+          const shouldShedPriority = priorityMetric
+            ? priorityMetric.w > activeGlobalCap
+            : !normalMetric || normalMetric.w <= 5;
+
+          if (shouldShedPriority) {
+            sendLineOffCommand(priorityLineId, "overload");
+            addEvent({
+              sev: "CRITICAL",
+              msg: `Global Cap Stage 2: Priority Line ${priorityLineId} (${Math.round(priorityW)} W) still exceeds ${activeGlobalCap} W cap after settle. Priority line cut off.`,
+              ts: Math.floor(Date.now() / 1000),
+            });
+          }
         }
+      } else {
+        lastNormalShedTsRef.current = 0;
       }
 
       // D) Time-of-Use Peak Window Check

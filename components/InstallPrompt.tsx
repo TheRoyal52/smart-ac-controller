@@ -68,19 +68,19 @@ export function InstallPrompt() {
       <div
         className={cn(
           "flex items-center gap-3 rounded-2xl",
-          "bg-zinc-900/95 backdrop-blur-md",
-          "border border-emerald-500/25 shadow-xl shadow-zinc-950/60",
+          "bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md",
+          "border border-emerald-300 dark:border-emerald-500/25 shadow-xl shadow-zinc-900/15 dark:shadow-zinc-950/60",
           "px-4 py-3",
         )}
       >
         {/* Icon */}
-        <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-500/15 shrink-0">
-          <Smartphone size={18} className="text-emerald-400" aria-hidden />
+        <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 shrink-0">
+          <Smartphone size={18} className="text-emerald-600 dark:text-emerald-400" aria-hidden />
         </div>
 
         {/* Text */}
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold text-zinc-100 leading-none mb-1">
+          <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 leading-none mb-1">
             Install App
           </p>
           <p className="text-[10px] text-zinc-500 leading-tight">
@@ -94,8 +94,8 @@ export function InstallPrompt() {
           onClick={handleInstall}
           className={cn(
             "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5",
-            "text-xs font-semibold text-emerald-400",
-            "bg-emerald-500/10 hover:bg-emerald-500/20",
+            "text-xs font-semibold text-emerald-700 dark:text-emerald-400",
+            "bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20",
             "transition-colors duration-150 shrink-0",
           )}
           aria-label="Install the app"
@@ -108,7 +108,7 @@ export function InstallPrompt() {
         <button
           type="button"
           onClick={handleDismiss}
-          className="shrink-0 text-zinc-600 hover:text-zinc-400 transition-colors"
+          className="shrink-0 text-zinc-500 hover:text-zinc-800 dark:text-zinc-600 dark:hover:text-zinc-400 transition-colors"
           aria-label="Dismiss install prompt"
         >
           <X size={14} aria-hidden />

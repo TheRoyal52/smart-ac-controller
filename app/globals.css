@@ -191,14 +191,16 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /* ─── Touch targets ──────────────────────────────────────────────────────────── */
-/* Ensure all interactive elements have a minimum 44×44px hit area */
-button,
-[role="button"],
-[role="switch"],
-[role="checkbox"],
-a {
-  min-height: 44px;
-  min-width:  44px;
+/* Ensure coarse-pointer (mobile) interactive elements have a minimum 44×44px hit area,
+   while preserving compact switch/button proportions on desktop */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  [role="checkbox"],
+  a {
+    min-height: 44px;
+    min-width:  44px;
+  }
 }
 
 /* ─── Drag handle cursor ─────────────────────────────────────────────────────── */

@@ -115,9 +115,9 @@ export function PanicButton({ deviceOffline = false, className }: PanicButtonPro
           "bg-red-600 hover:bg-red-500 active:bg-red-700",
           "text-white border border-red-500",
           "transition-all duration-150",
-          "shadow-lg shadow-red-900/40",
+          "shadow-lg shadow-red-600/20 dark:shadow-red-900/40",
           "disabled:opacity-50 disabled:cursor-not-allowed",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-zinc-950",
           // Pulse animation to draw attention
           !deviceOffline && "animate-[pulse_3s_ease-in-out_infinite]",
           className,
@@ -130,13 +130,13 @@ export function PanicButton({ deviceOffline = false, className }: PanicButtonPro
 
       {/* Confirmation dialog */}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="bg-zinc-900 border-red-500/30">
+        <DialogContent className="bg-white dark:bg-zinc-900 border-red-200 dark:border-red-500/30 text-zinc-900 dark:text-zinc-100">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-red-400">
+            <DialogTitle className="flex items-center gap-2 text-red-600 dark:text-red-400">
               <AlertTriangle size={18} aria-hidden />
               Emergency Load Cutoff
             </DialogTitle>
-            <DialogDescription className="text-zinc-300">
+            <DialogDescription className="text-zinc-600 dark:text-zinc-300">
               All relay lines will be immediately switched{" "}
               <strong>OFF</strong>. This cannot be undone automatically — you
               must manually re-enable each line.
@@ -146,9 +146,9 @@ export function PanicButton({ deviceOffline = false, className }: PanicButtonPro
           {/* Countdown bar */}
           <div className="space-y-1.5">
             <p className="text-xs text-zinc-500 text-center">
-              Auto-cancel in <span className="font-mono text-zinc-300">{countdown}s</span>
+              Auto-cancel in <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-300">{countdown}s</span>
             </p>
-            <div className="h-1 bg-zinc-800 rounded-full overflow-hidden">
+            <div className="h-1 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
               <div
                 className="h-full bg-red-500 transition-all duration-1000 ease-linear rounded-full"
                 style={{ width: `${(countdown / CONFIRM_TIMEOUT_SEC) * 100}%` }}
@@ -159,7 +159,7 @@ export function PanicButton({ deviceOffline = false, className }: PanicButtonPro
           <DialogFooter>
             <DialogClose
               render={
-                <Button variant="outline" className="border-zinc-700 text-zinc-300" />
+                <Button variant="outline" className="border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300" />
               }
             >
               Cancel

@@ -13,7 +13,8 @@
  */
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
+import { useAppStore } from "@/lib/store";
 import { formatWatts } from "@/lib/utils";
 
 interface PowerTriangleProps {
@@ -24,7 +25,15 @@ interface PowerTriangleProps {
   hz:  number;
 }
 
-export function PowerTriangle({ w, var: varVal, va, pf, hz }: PowerTriangleProps) {
+export const PowerTriangle = memo(function PowerTriangle({ w, var: varVal, va, pf, hz }: PowerTriangleProps) {
+  const theme = useAppStore((s) => s.theme);
+  const isDark = theme === "dark";
+  const wColor   = isDark ? "#34d399" : "#059669";
+  const varColor = isDark ? "#f59e0b" : "#d97706";
+  const vaColor  = isDark ? "#38bdf8" : "#0284c7";
+  const pfColor  = isDark ? "#a78bfa" : "#7c3aed";
+  const rightAngleColor = isDark ? "#52525b" : "#a1a1aa";
+
   // Normalise to fit into the SVG viewBox
   const { wx, wy, varX, varY, vaX, vaY } = useMemo(() => {
     const maxSide = Math.max(Math.abs(w), Math.abs(varVal), Math.abs(va), 1);
@@ -67,28 +76,29 @@ export function PowerTriangle({ w, var: varVal, va, pf, hz }: PowerTriangleProps
           <path
             d={describeArc(25, 110, 20, 0, -angle)}
             fill="none"
-            stroke="#a78bfa"
+            stroke={pfColor}
             strokeWidth={1}
             strokeDasharray="3 2"
-            opacity={0.6}
+            opacity={0.7}
           />
         )}
-        <text x={48} y={100} fontSize="8" fill="#a78bfa" opacity={0.85}>
+        <text x={48} y={100} fontSize="8" fill={pfColor} opacity={0.9}>
           θ={angle.toFixed(1)}°
         </text>
 
         {/* W — horizontal base (green) */}
         <line
           x1={25} y1={110} x2={wx} y2={wy}
-          stroke="#34d399" strokeWidth={2.5} strokeLinecap="round"
+          stroke={wColor} strokeWidth={2.5} strokeLinecap="round"
         />
         <text
           x={(25 + wx) / 2}
           y={124}
           fontSize="8.5"
           textAnchor="middle"
-          fill="#34d399"
+          fill={wColor}
           fontFamily="monospace"
+          fontWeight="600"
         >
           {formatWatts(w)} (W)
         </text>
@@ -98,15 +108,16 @@ export function PowerTriangle({ w, var: varVal, va, pf, hz }: PowerTriangleProps
           <>
             <line
               x1={varX} y1={varY} x2={varX} y2={wy}
-              stroke="#f59e0b" strokeWidth={2.5} strokeLinecap="round"
+              stroke={varColor} strokeWidth={2.5} strokeLinecap="round"
             />
             <text
               x={varX + 5}
               y={(varY + wy) / 2}
               fontSize="8.5"
               textAnchor="start"
-              fill="#f59e0b"
+              fill={varColor}
               fontFamily="monospace"
+              fontWeight="600"
             >
               {Math.round(Math.abs(varVal))} VAR
             </text>
@@ -116,15 +127,16 @@ export function PowerTriangle({ w, var: varVal, va, pf, hz }: PowerTriangleProps
         {/* VA — hypotenuse (sky blue) */}
         <line
           x1={25} y1={110} x2={vaX} y2={vaY}
-          stroke="#38bdf8" strokeWidth={2} strokeLinecap="round" strokeDasharray="5 3"
+          stroke={vaColor} strokeWidth={2} strokeLinecap="round" strokeDasharray="5 3"
         />
         <text
           x={(25 + vaX) / 2 - 8}
           y={(110 + vaY) / 2 - 4}
           fontSize="8.5"
           textAnchor="middle"
-          fill="#38bdf8"
+          fill={vaColor}
           fontFamily="monospace"
+          fontWeight="600"
         >
           {formatWatts(va).replace("W", "VA")}
         </text>
@@ -133,29 +145,29 @@ export function PowerTriangle({ w, var: varVal, va, pf, hz }: PowerTriangleProps
         <path
           d={`M ${wx - 8} ${wy} L ${wx - 8} ${wy - 8} L ${wx} ${wy - 8}`}
           fill="none"
-          stroke="#52525b"
+          stroke={rightAngleColor}
           strokeWidth={1}
         />
       </svg>
 
       {/* Legend */}
       <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 mt-1">
-        <LegendItem color="#34d399" label="Active"   value={formatWatts(w)} />
-        <LegendItem color="#f59e0b" label="Reactive" value={`${Math.round(Math.abs(varVal))} VAR`} />
-        <LegendItem color="#38bdf8" label="Apparent" value={formatWatts(va).replace("W", "VA")} />
-        <LegendItem color="#a78bfa" label="PF"       value={pf.toFixed(2)} />
-        <LegendItem color="#71717a" label="Hz"       value={`${hz.toFixed(1)} Hz`} />
+        <LegendItem color={wColor}   label="Active"   value={formatWatts(w)} />
+        <LegendItem color={varColor} label="Reactive" value={`${Math.round(Math.abs(varVal))} VAR`} />
+        <LegendItem color={vaColor}  label="Apparent" value={formatWatts(va).replace("W", "VA")} />
+        <LegendItem color={pfColor}  label="PF"       value={pf.toFixed(2)} />
+        <LegendItem color="#71717a"  label="Hz"       value={`${hz.toFixed(1)} Hz`} />
       </figcaption>
     </figure>
   );
-}
+});
 
 function LegendItem({ color, label, value }: { color: string; label: string; value: string }) {
   return (
     <div className="flex items-center gap-1.5 text-[10px]">
       <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: color }} />
-      <span className="text-zinc-500">{label}</span>
-      <span className="font-mono text-zinc-300">{value}</span>
+      <span className="text-zinc-600 dark:text-zinc-400">{label}</span>
+      <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-200">{value}</span>
     </div>
   );
 }

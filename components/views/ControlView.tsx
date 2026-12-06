@@ -40,7 +40,7 @@ export function ControlView() {
   const setLanConfig = useAppStore((s) => s.setLanConfig);
   const mqttClient   = useAppStore((s) => s.mqttClient);
   const deviceStatus = useAppStore((s) => s.deviceStatus);
-  const deviceId     = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp01";
+  const deviceId     = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp32_01";
 
   const [nameErrors, setNameErrors] = useState<Record<number, string>>({});
 
@@ -215,7 +215,7 @@ export function ControlView() {
         {/* Drag-and-drop sortable ranking visualizer */}
         <div className="pt-2">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-zinc-400">
+            <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
               Drag-and-Drop Priority Queue:
             </span>
             <span className="text-[11px] text-zinc-500">
@@ -333,7 +333,7 @@ export function ControlView() {
               className="bg-zinc-50 dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 font-mono"
             />
             <p className="text-[10px] text-zinc-500">
-              Auto-sheds normal line when total load &gt; this cap.
+              Stage 1 sheds Normal line; Stage 2 cuts Priority after 2.5s if still &gt; cap. Auto-recovers at cap − 100 W.
             </p>
           </div>
           <div className="space-y-1.5 p-3.5 rounded-xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 shadow-sm">
@@ -618,7 +618,7 @@ export function ControlView() {
         </Button>
       </div>
       {deviceStatus === "offline" && (
-        <p className="text-xs text-amber-400 text-center">
+        <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
           Device is offline — rules will be applied when it reconnects
         </p>
       )}

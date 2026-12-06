@@ -14,10 +14,10 @@ export const metadata = {
 
 export default function OfflinePage() {
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center gap-8 px-6 bg-zinc-950 text-zinc-100">
+    <div className="min-h-dvh flex flex-col items-center justify-center gap-8 px-6 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
       {/* Icon */}
-      <div className="flex items-center justify-center w-20 h-20 rounded-3xl bg-zinc-900 border border-zinc-800">
-        <WifiOff size={36} className="text-zinc-600" />
+      <div className="flex items-center justify-center w-20 h-20 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm">
+        <WifiOff size={36} className="text-zinc-500 dark:text-zinc-600" />
       </div>
 
       {/* Text */}

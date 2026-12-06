@@ -79,7 +79,7 @@ struct Rules {
   float ov = 250.0;            // Overvoltage trip
   float uv = 180.0;            // Undervoltage trip
   float recover = 240.0;       // Safe voltage recovery threshold
-  int   hold = 10;             // Seconds safe voltage must hold
+  int   hold = 10;             // Seconds safe condition must hold before recovery
   int   stagger = 3;           // Stagger delay between line power-ons
   int   priority[2] = {1, 2};  // priority[0] is Priority Line, priority[1] is Normal Line
   float lineCaps[2] = {0, 0};  // Individual line wattage overload limit (0 = off)
@@ -95,6 +95,13 @@ const unsigned long TELEMETRY_INTERVAL = 1500; // Telemetry streamed every 1.5 s
 // Voltage monitoring and hysteresis
 bool voltageTripped = false;
 unsigned long safeVoltageStart = 0;
+
+// Staged load shedding & auto-recovery state
+unsigned long normalShedMillis = 0;
+const unsigned long SHED_SETTLE_MS = 2500;   // Wait 2.5s for PZEM reading to update after shedding
+bool normalAutoShed = false;                 // True only when normal line was turned off by load shedding
+unsigned long safeLoadStart = 0;             // Timestamp when load dropped below recovery threshold
+const float LOAD_RECOVERY_MARGIN = 100.0;    // Hysteresis buffer (W) below global cap before restoring
 
 void buildTopicStrings() {
   snprintf(TOPIC_LWT, sizeof(TOPIC_LWT), "panel/%s/status", DEVICE_ID);
@@ -150,11 +157,20 @@ void setRelay(int lineId, bool state, const char* reason) {
     digitalWrite(RELAY_2_PIN, relay2State ? HIGH : LOW);
     publishLineState(2, relay2State, reason);
   }
+
+  // Clear auto-shed flag if the normal line is manually switched, panicked, or tripped for another reason
+  int normalLine = (rules.priority[0] == 2) ? 1 : 2;
+  if (lineId == normalLine && strcmp(reason, "overload") != 0) {
+    normalAutoShed = false;
+    safeLoadStart = 0;
+  }
 }
 
 // Master panic kill switch
 void panicCutoff() {
   Serial.println("[PANIC] Isolating all relays immediately!");
+  normalAutoShed = false;
+  safeLoadStart = 0;
   setRelay(1, false, "panic");
   setRelay(2, false, "panic");
   publishEvent("panic", 0, "Emergency master cutoff activated");
@@ -179,7 +195,12 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
       } else if (doc.containsKey("on")) {
         target = doc["on"].as<bool>();
       }
-      setRelay(1, target, "manual");
+      if (target && voltageTripped) {
+        Serial.println("[SAFETY] Blocked Line 1 ON command: mains voltage fault active");
+        setRelay(1, false, "voltage");
+      } else {
+        setRelay(1, target, "manual");
+      }
     }
   }
   // Line 2 Switch Command (supports both esp32_01 and esp01 topics)
@@ -193,7 +214,12 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
       } else if (doc.containsKey("on")) {
         target = doc["on"].as<bool>();
       }
-      setRelay(2, target, "manual");
+      if (target && voltageTripped) {
+        Serial.println("[SAFETY] Blocked Line 2 ON command: mains voltage fault active");
+        setRelay(2, false, "voltage");
+      } else {
+        setRelay(2, target, "manual");
+      }
     }
   }
   // Panic Cutoff Command
@@ -213,8 +239,12 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
       if (doc.containsKey("stagger")) rules.stagger = doc["stagger"];
 
       if (doc.containsKey("priority")) {
-        rules.priority[0] = doc["priority"][0];
-        rules.priority[1] = doc["priority"][1];
+        int p0 = doc["priority"][0] | 1;
+        rules.priority[0] = (p0 == 2) ? 2 : 1;
+        rules.priority[1] = (rules.priority[0] == 1) ? 2 : 1;
+        // Reset auto-shed state if priority mapping changed
+        normalAutoShed = false;
+        safeLoadStart = 0;
       }
       if (doc.containsKey("lineCaps")) {
         rules.lineCaps[0] = doc["lineCaps"][0];
@@ -225,8 +255,8 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
         rules.quotas[1] = doc["quotas"][1];
       }
 
-      Serial.printf("[RULES] Updated! Priority: %d > %d | Overload Caps: [%.0f, %.0f]W | Quotas: [%.1f, %.1f]kWh\n",
-        rules.priority[0], rules.priority[1], rules.lineCaps[0], rules.lineCaps[1], rules.quotas[0], rules.quotas[1]);
+      Serial.printf("[RULES] Updated! Priority: %d > %d | OV: %.0fV | UV: %.0fV | Rec: %.0fV | Cap: %.0fW | LineCaps: [%.0f, %.0f]W | Quotas: [%.1f, %.1f]kWh\n",
+        rules.priority[0], rules.priority[1], rules.ov, rules.uv, rules.recover, rules.cap, rules.lineCaps[0], rules.lineCaps[1], rules.quotas[0], rules.quotas[1]);
 
       mqttClient.publish(TOPIC_RULES_APPLIED, message, true);
     }
@@ -320,25 +350,32 @@ void publishDualPzemTelemetry() {
   float totalW = w1 + w2;
   float totalKwh = e1 + e2;
   float totalI = i1 + i2;
-  float dominantV = (v1 > 50.0) ? v1 : ((v2 > 50.0) ? v2 : 0.0);
+  float maxV = fmax(v1, v2);
+  float minLiveV = (v1 > 50.0 && v2 > 50.0) ? fmin(v1, v2) : ((v1 > 50.0) ? v1 : v2);
+  float dominantV = (maxV > 50.0) ? maxV : 0.0;
 
   // ---------------- AUTONOMOUS SAFETY LOGIC ----------------
 
-  // 1. Voltage Protection (OV / UV Check)
-  if (dominantV > rules.ov || (dominantV < rules.uv && dominantV > 50.0)) {
-    if (!voltageTripped) {
+  // 1. Voltage Protection (OV / UV Check across both PZEM channels)
+  bool isOV = (maxV > rules.ov);
+  bool isUV = (minLiveV > 50.0 && minLiveV < rules.uv);
+
+  if (isOV || isUV) {
+    safeVoltageStart = 0;
+    if (!voltageTripped || relay1State || relay2State) {
       voltageTripped = true;
-      Serial.printf("[SAFETY] Voltage trip triggered! Dominant V: %.1fV\n", dominantV);
-      setRelay(1, false, "voltage");
-      setRelay(2, false, "voltage");
-      publishEvent("voltage_trip", 0, dominantV > rules.ov ? "Overvoltage cut-off" : "Undervoltage cut-off", dominantV);
+      float faultV = isOV ? maxV : minLiveV;
+      Serial.printf("[SAFETY] Voltage trip triggered! V1: %.1fV | V2: %.1fV (OV=%.0f, UV=%.0f)\n", v1, v2, rules.ov, rules.uv);
+      if (relay1State) setRelay(1, false, "voltage");
+      if (relay2State) setRelay(2, false, "voltage");
+      publishEvent("voltage_trip", 0, isOV ? "Overvoltage cut-off" : "Undervoltage cut-off", faultV);
     }
-  } else if (dominantV >= rules.uv && dominantV <= rules.recover) {
+  } else if (dominantV >= rules.recover && dominantV <= (rules.ov - 3.0)) {
     if (voltageTripped) {
       if (safeVoltageStart == 0) {
         safeVoltageStart = millis();
       } else if (millis() - safeVoltageStart >= (unsigned long)rules.hold * 1000) {
-        // Safe voltage maintained for hold duration
+        // Safe voltage maintained in normal band for hold duration
         voltageTripped = false;
         safeVoltageStart = 0;
         Serial.println("[SAFETY] Safe voltage restored. Recovering Priority Line...");
@@ -374,21 +411,56 @@ void publishDualPzemTelemetry() {
     publishEvent("quota_trip", 2, "Line 2 exceeded daily energy quota", e2);
   }
 
-  // 4. Global Power Cap Load Shedding
-  if (totalW > rules.cap) {
-    int normalLine = rules.priority[1];
-    int priorityLine = rules.priority[0];
-    bool normalIsOn = (normalLine == 1) ? relay1State : relay2State;
-    bool priorityIsOn = (priorityLine == 1) ? relay1State : relay2State;
+  // 4. Staged Global Power Cap Load Shedding & Auto-Recovery
+  int priorityLine  = (rules.priority[0] == 2) ? 2 : 1;
+  int normalLine    = (priorityLine == 1) ? 2 : 1;
+  bool normalIsOn   = (normalLine == 1) ? relay1State : relay2State;
+  bool priorityIsOn = (priorityLine == 1) ? relay1State : relay2State;
+
+  if (rules.cap > 0 && totalW > rules.cap) {
+    safeLoadStart = 0; // Reset recovery timer immediately on overload
 
     if (normalIsOn) {
-      Serial.printf("[SHED] Total load %.1fW exceeds system cap %.0fW. Shedding normal line %d!\n", totalW, rules.cap, normalLine);
+      // STAGE 1: Shed ONLY the non-priority line first and start settle timer
+      Serial.printf("[SHED Stage 1] Total %.1fW > cap %.0fW. Shedding normal line %d first...\n", totalW, rules.cap, normalLine);
       setRelay(normalLine, false, "overload");
+      normalAutoShed = true;
+      normalShedMillis = millis();
       publishEvent("load_shed", normalLine, "Autonomous load shedding of normal line to preserve priority circuit", totalW);
-    } else if (priorityIsOn && totalW > rules.cap) {
-      Serial.printf("[SHED] Total load %.1fW still exceeds cap %.0fW with normal line off. Isolating priority line %d!\n", totalW, rules.cap, priorityLine);
+    }
+    else if (priorityIsOn && (millis() - normalShedMillis >= SHED_SETTLE_MS)) {
+      // STAGE 2: Normal line is already OFF and settle window elapsed, but load STILL exceeds cap
+      float priorityW = (priorityLine == 1) ? w1 : w2;
+      Serial.printf("[SHED Stage 2] Load %.1fW (Priority: %.1fW) still exceeds cap %.0fW after normal line shed. Isolating priority line %d!\n", totalW, priorityW, rules.cap, priorityLine);
       setRelay(priorityLine, false, "overload");
-      publishEvent("load_shed", priorityLine, "Global power cap breach: isolating priority line", totalW);
+      publishEvent("load_shed", priorityLine, "Global power cap breach: priority line alone exceeds limit", priorityW);
+    }
+  } else {
+    normalShedMillis = 0;
+
+    // AUTO-RECOVERY: Restore shedded normal line after safe hold delay
+    // Only triggers if: line was auto-shed, is currently OFF, voltage is healthy, and priority line is ON
+    if (normalAutoShed && !normalIsOn && !voltageTripped && priorityIsOn && rules.cap > 0) {
+      float recoveryLimit = fmax(0.0, rules.cap - LOAD_RECOVERY_MARGIN);
+      float normalQuota = rules.quotas[normalLine - 1];
+      float normalEnergy = (normalLine == 1) ? e1 : e2;
+      bool quotaOk = (normalQuota <= 0 || normalEnergy < normalQuota);
+
+      if (totalW <= recoveryLimit && quotaOk) {
+        if (safeLoadStart == 0) {
+          safeLoadStart = millis();
+          Serial.printf("[RECOVERY] Load %.1fW <= %.0fW threshold. Starting %ds hold timer for line %d...\n", totalW, recoveryLimit, rules.hold, normalLine);
+        } else if (millis() - safeLoadStart >= (unsigned long)rules.hold * 1000) {
+          normalAutoShed = false;
+          safeLoadStart = 0;
+          Serial.printf("[RECOVERY] Hold delay complete. Restoring normal line %d!\n", normalLine);
+          setRelay(normalLine, true, "normal");
+          publishEvent("load_recovery", normalLine, "Normal line restored after load dropped below cap", totalW);
+        }
+      } else {
+        // Load climbed back above recovery threshold before hold timer finished
+        safeLoadStart = 0;
+      }
     }
   }
 

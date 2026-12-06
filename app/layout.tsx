@@ -78,11 +78,7 @@ export default function RootLayout({
             <Toaster
               position="bottom-center"
               toastOptions={{
-                style: {
-                  background: "#18181b",
-                  border:     "1px solid #3f3f46",
-                  color:      "#f4f4f5",
-                },
+                className: "!bg-white dark:!bg-zinc-900 !border !border-zinc-200 dark:!border-zinc-700 !text-zinc-900 dark:!text-zinc-100 shadow-lg",
               }}
               expand
               richColors

@@ -5,7 +5,7 @@
  */
 "use client";
 
-import { type ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Sparkline } from "@/components/Sparkline";
@@ -25,14 +25,14 @@ interface MetricCardProps {
   className?: string;
 }
 
-export function MetricCard({
+export const MetricCard = memo(function MetricCard({
   id,
   label,
   value,
   unit,
   icon,
-  color      = "#34d399",
-  colorClass = "text-emerald-400",
+  color      = "#10b981",
+  colorClass = "text-emerald-600 dark:text-emerald-400",
   history    = [],
   historyKey,
   trend,
@@ -64,13 +64,13 @@ export function MetricCard({
 
       {/* Header row */}
       <div className="flex items-center justify-between gap-2">
-        <div className={cn("opacity-70", colorClass)}>{icon}</div>
+        <div className={cn("opacity-85", colorClass)}>{icon}</div>
         {TrendIcon && (
           <span
             className={cn(
               "flex items-center text-[10px] font-semibold gap-0.5",
-              trend === "up"   && "text-emerald-400",
-              trend === "down" && "text-red-400",
+              trend === "up"   && "text-emerald-600 dark:text-emerald-400",
+              trend === "down" && "text-red-600 dark:text-red-400",
               trend === "flat" && "text-zinc-500",
             )}
             aria-hidden
@@ -91,12 +91,12 @@ export function MetricCard({
           {value}
         </span>
         {unit && (
-          <span className="text-xs text-zinc-500 mb-0.5 font-medium">{unit}</span>
+          <span className="text-xs text-zinc-600 dark:text-zinc-400 mb-0.5 font-medium">{unit}</span>
         )}
       </div>
 
       {/* Label */}
-      <p className="text-[11px] font-medium text-zinc-500 uppercase tracking-widest -mt-1">
+      <p className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 uppercase tracking-widest -mt-1">
         {label}
       </p>
 
@@ -113,4 +113,4 @@ export function MetricCard({
       )}
     </article>
   );
-}
+});

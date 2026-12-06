@@ -218,7 +218,7 @@ export function LoadCard({
                 {isPriorityLine ? "Priority" : "Normal"}
               </span>
             </div>
-            <span className="text-[10px] text-zinc-400 font-mono">
+            <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-mono">
               Sensor: PZEM-{line.id} {pzem ? `(V: ${pzem.v.toFixed(1)}V)` : ""}
             </span>
           </div>
@@ -229,8 +229,8 @@ export function LoadCard({
           className={cn(
             "shrink-0 inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border",
             line.on
-              ? "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30"
-              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-500 border-zinc-200 dark:border-zinc-700/40",
+              ? "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30"
+              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700/40",
           )}
         >
           {line.on ? "ON" : "OFF"}
@@ -238,21 +238,21 @@ export function LoadCard({
       </div>
 
       {/* Real-time PZEM Measurement Grid for this line */}
-      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-100 dark:border-zinc-800/80 text-xs">
+      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800/80 text-xs">
         <div>
-          <span className="text-[10px] text-zinc-400 block">Active Power</span>
+          <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block">Active Power</span>
           <span className="font-mono font-bold text-zinc-900 dark:text-white text-sm">
             {line.on ? `${Math.round(activeW)} W` : "0 W"}
           </span>
         </div>
         <div>
-          <span className="text-[10px] text-zinc-400 block">Current</span>
+          <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block">Current</span>
           <span className="font-mono font-bold text-amber-600 dark:text-amber-400 text-sm">
             {line.on ? `${activeI.toFixed(2)} A` : "0.00 A"}
           </span>
         </div>
         <div>
-          <span className="text-[10px] text-zinc-400 block">Energy Used</span>
+          <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block">Energy Used</span>
           <span className="font-mono font-bold text-violet-600 dark:text-violet-400 text-sm">
             {activeKwh.toFixed(3)} <span className="text-[10px] font-normal">kWh</span>
           </span>

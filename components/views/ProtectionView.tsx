@@ -35,7 +35,7 @@ export function ProtectionView() {
   const resetRulesDraft = useAppStore((s) => s.resetRulesDraft);
   const mqttClient   = useAppStore((s) => s.mqttClient);
   const deviceStatus = useAppStore((s) => s.deviceStatus);
-  const deviceId     = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp01";
+  const deviceId     = process.env.NEXT_PUBLIC_DEVICE_ID ?? "esp32_01";
 
   const validationErrors = validateRules(rulesDraft);
   const hasErrors        = validationErrors.length > 0;
@@ -116,7 +116,7 @@ export function ProtectionView() {
                   className="bg-zinc-50 dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 font-mono text-sm"
                 />
                 <p className="text-[10px] text-zinc-500">
-                  Triggers shedding when total load &gt; 85% of this limit.
+                  Stage 1 sheds Normal line first; waits 2.5s before Stage 2 cuts Priority if still &gt; cap. Auto-recovers at cap − 100 W.
                 </p>
               </div>
 
@@ -156,7 +156,7 @@ export function ProtectionView() {
                       Trips Line 1 relay instantly if PZEM 1 wattage exceeds this limit.
                     </span>
                   </div>
-                  <span className="text-xs font-mono text-zinc-400">Watts:</span>
+                  <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">Watts:</span>
                   <Input
                     type="number"
                     min={0}
@@ -183,7 +183,7 @@ export function ProtectionView() {
                       Trips Line 2 relay instantly if PZEM 2 wattage exceeds this limit.
                     </span>
                   </div>
-                  <span className="text-xs font-mono text-zinc-400">Watts:</span>
+                  <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">Watts:</span>
                   <Input
                     type="number"
                     min={0}
@@ -391,7 +391,7 @@ export function ProtectionView() {
                   className="bg-zinc-50 dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 font-mono text-sm"
                 />
                 <p className="text-[10px] text-zinc-500">
-                  Mandatory safe duration before restoring loads.
+                  Safe hold duration before restoring voltage trips or auto-shed normal loads.
                 </p>
               </div>
 
@@ -421,12 +421,12 @@ export function ProtectionView() {
               role="alert"
               className="rounded-xl bg-red-500/10 border border-red-500/30 px-4 py-3 space-y-1"
             >
-              <div className="flex items-center gap-2 text-red-500 mb-2">
+              <div className="flex items-center gap-2 text-red-600 dark:text-red-400 mb-2">
                 <AlertTriangle size={14} />
                 <span className="text-xs font-semibold">Validation errors</span>
               </div>
               {validationErrors.map((err) => (
-                <p key={err} className="text-xs text-red-400">• {err}</p>
+                <p key={err} className="text-xs text-red-600 dark:text-red-400">• {err}</p>
               ))}
             </div>
           )}
@@ -460,13 +460,23 @@ export function ProtectionView() {
           <p className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">
             Hysteresis Visualizer
           </p>
-          <div className="p-4 rounded-3xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 shadow-sm w-full flex justify-center">
+          <div className="p-4 rounded-3xl bg-white dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 shadow-sm w-full flex flex-col items-center gap-3">
             <HysteresisVisual
               ov={rulesDraft.ov}
               uv={rulesDraft.uv}
               recover={rulesDraft.recover}
               currentV={telemetry?.v}
             />
+            {isDirty && (
+              <div className="w-full rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300 text-center">
+                <strong>Unsaved draft:</strong> Click <strong>Apply Rules to ESP32</strong> so hardware flash stores OV {rulesDraft.ov}V / UV {rulesDraft.uv}V.
+                {rulesApplied && (
+                  <span className="block text-[10px] opacity-80 mt-0.5">
+                    ESP32 currently has OV {rulesApplied.ov}V · UV {rulesApplied.uv}V
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -516,9 +526,9 @@ function SliderField({
         aria-valuenow={value}
         aria-valuetext={`${value} ${unit}`}
       />
-      <div className="flex justify-between text-[10px] text-zinc-400">
+      <div className="flex justify-between text-[10px] text-zinc-500 dark:text-zinc-400 gap-2">
         <span>{min} {unit}</span>
-        <span className="text-zinc-500">{description}</span>
+        <span className="text-zinc-600 dark:text-zinc-400 text-center">{description}</span>
         <span>{max} {unit}</span>
       </div>
     </div>

@@ -47,7 +47,8 @@ export const LineStateSchema = z.preprocess((val: any) => {
     let reason = val.reason ?? "manual";
     if (typeof reason === "string") {
       const lower = reason.toLowerCase();
-      if (lower.includes("manual")) reason = "manual";
+      if (lower.includes("manual") || lower === "init") reason = "manual";
+      else if (lower.includes("normal") || lower.includes("recover")) reason = "normal";
       else if (lower.includes("overload") || lower.includes("shed")) reason = "overload";
       else if (lower.includes("volt")) reason = "voltage";
       else if (lower.includes("quota") || lower.includes("limit")) reason = "quota";
@@ -59,7 +60,7 @@ export const LineStateSchema = z.preprocess((val: any) => {
   return val;
 }, z.object({
   on:     z.boolean(),
-  reason: z.enum(["manual", "overload", "voltage", "quota", "panic"]),
+  reason: z.enum(["manual", "overload", "voltage", "quota", "panic", "normal"]),
 }));
 
 export const RulesSchema = z.object({
@@ -75,11 +76,48 @@ export const RulesSchema = z.object({
   quotas:      z.array(z.number()).min(2).max(4),
 });
 
-export const EventSchema = z.object({
+export const EventSchema = z.preprocess((val: any) => {
+  if (typeof val === "object" && val !== null) {
+    // Support both PWA/Simulator ({ sev, msg, ts }) and ESP32 firmware ({ type, line, reason, val?, ts })
+    if (typeof val.sev === "string" && typeof val.msg === "string") {
+      return val;
+    }
+    if (typeof val.type === "string" && typeof val.reason === "string") {
+      const t = val.type.toLowerCase();
+      let sev: "INFO" | "WARNING" | "CRITICAL" = "INFO";
+      if (
+        t === "panic" ||
+        t === "voltage_trip" ||
+        t === "line_overload" ||
+        t === "quota_trip"
+      ) {
+        sev = "CRITICAL";
+      } else if (t === "load_shed") {
+        sev = "WARNING";
+      } else if (t === "load_recovery" || t === "voltage_recovery") {
+        sev = "INFO";
+      }
+
+      const lineNum = typeof val.line === "number" ? val.line : 0;
+      const prefix  = lineNum > 0 ? `Line ${lineNum}: ` : "";
+      const valNum  = typeof val.val === "number" ? ` (${Math.round(val.val * 10) / 10})` : "";
+      const rawTs   = typeof val.ts === "number" ? val.ts : 0;
+      // ESP32 sends millis() uptime; convert to current Unix seconds
+      const ts = rawTs >= 1_000_000_000 ? Math.floor(rawTs) : Math.floor(Date.now() / 1000);
+
+      return {
+        sev,
+        msg: `${prefix}${val.reason}${valNum}`.slice(0, 256),
+        ts,
+      };
+    }
+  }
+  return val;
+}, z.object({
   sev: z.enum(["INFO", "WARNING", "CRITICAL"]),
   msg: z.string().min(1).max(256),
   ts:  z.number().int().min(0),
-});
+}));
 
 /** The status topic carries a plain string, not JSON */
 export const StatusSchema = z.enum(["online", "offline"]);

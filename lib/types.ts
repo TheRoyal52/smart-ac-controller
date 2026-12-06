@@ -35,7 +35,7 @@ export interface TelemetryPayload {
 }
 
 /** Possible reasons for a line state change */
-export type LineReason = "manual" | "overload" | "voltage" | "quota" | "panic";
+export type LineReason = "manual" | "overload" | "voltage" | "quota" | "panic" | "normal";
 
 /** panel/{id}/line/{1-4}/state — retained, published by ESP32 */
 export interface LineStatePayload {
